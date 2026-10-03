@@ -3,7 +3,12 @@ package com.github.luischavez.videodownloader.app.remote;
 import com.github.luischavez.videodownloader.app.AppContext;
 import com.github.luischavez.videodownloader.app.configuration.StreamConfiguration;
 import com.github.luischavez.videodownloader.configuration.ConfigurationManager;
+import com.github.luischavez.videodownloader.configuration.validation.ValidationResult;
+import com.github.luischavez.videodownloader.configuration.validation.ValidationResults;
 import com.github.luischavez.videodownloader.support.FFMPEGTask;
+import com.github.luischavez.videodownloader.support.Media;
+import com.github.luischavez.videodownloader.support.Support;
+import com.github.luischavez.videodownloader.support.SupportManager;
 import com.github.luischavez.videodownloader.task.Task;
 import com.github.luischavez.videodownloader.task.TaskManager;
 import com.google.gson.Gson;
@@ -20,9 +25,12 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.net.InetSocketAddress;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -39,6 +47,7 @@ public final class RemoteApiServer {
     private static final String LOG_FILE = "logs/m3u8.log";
     private static final int DEFAULT_PORT = 8787;
     private static final int MAX_LOG_LINES = 500;
+    private static final int MAX_REQUEST_BODY_BYTES = 64 * 1024;
 
     private final AppContext context;
     private final Gson gson;
@@ -331,7 +340,158 @@ public final class RemoteApiServer {
         return 100;
     }
 
-    private Map<String, Object> updateStream(StreamConfiguration configuration, String action) {
+    private String queryParameter(String query, String name) {
+        if (query == null || query.trim().isEmpty()) {
+            return null;
+        }
+
+        for (String parameter : query.split("&")) {
+            String[] parts = parameter.split("=", 2);
+            if (parts.length == 2 && name.equals(parts[0])) {
+                try {
+                    return URLDecoder.decode(parts[1], StandardCharsets.UTF_8.name());
+                } catch (Exception ex) {
+                    throw new IllegalArgumentException("invalid query encoding", ex);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static final class CreateStreamRequest {
+        private String alias;
+        private String country;
+        private String url;
+        private String type;
+        private Integer quality;
+        private String timeZone;
+        private Boolean dailySplit;
+        private String dailySplitAt;
+        private Boolean scheduleWhenAvailable;
+        private Boolean enabled;
+        private String baseFileName;
+        private String destinationPath;
+        private String language;
+    }
+
+    private String readRequestBody(HttpExchange exchange) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[4096];
+        int read;
+        int total = 0;
+        try (InputStream input = exchange.getRequestBody()) {
+            while ((read = input.read(buffer)) != -1) {
+                total += read;
+                if (total > MAX_REQUEST_BODY_BYTES) {
+                    throw new IllegalArgumentException("request body is too large");
+                }
+                output.write(buffer, 0, read);
+            }
+        }
+        if (total == 0) {
+            throw new IllegalArgumentException("request body is required");
+        }
+        return new String(output.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private String requiredText(String value, String name) {
+        if (value == null || value.trim().isEmpty()) {
+            throw new IllegalArgumentException(name + " is required");
+        }
+        return value.trim();
+    }
+
+    private String defaultDestinationPath() {
+        for (StreamConfiguration configuration : context.getSystem()
+                .getManager(ConfigurationManager.class)
+                .list(StreamConfiguration.class)) {
+            String destinationPath = configuration.getDestinationPath();
+            if (destinationPath != null && !destinationPath.trim().isEmpty()) {
+                return destinationPath;
+            }
+        }
+        throw new IllegalStateException("no default destination path is configured");
+    }
+
+    private Map<String, Object> createStream(HttpExchange exchange) throws Exception {
+        CreateStreamRequest request;
+        try {
+            request = gson.fromJson(readRequestBody(exchange), CreateStreamRequest.class);
+        } catch (com.google.gson.JsonParseException ex) {
+            throw new IllegalArgumentException("invalid JSON body", ex);
+        }
+        if (request == null) {
+            throw new IllegalArgumentException("invalid JSON body");
+        }
+
+        String alias = requiredText(request.alias, "alias");
+        if (!alias.matches("[A-Za-z0-9._-]+")) {
+            throw new IllegalArgumentException(
+                    "alias may only contain letters, numbers, dot, underscore, or hyphen");
+        }
+
+        String type = request.type == null ? "Video" : requiredText(request.type, "type");
+        if (!"Video".equals(type) && !"Audio".equals(type)) {
+            throw new IllegalArgumentException("type must be Video or Audio");
+        }
+
+        int quality = request.quality == null ? 360 : request.quality;
+        if (quality <= 0) {
+            throw new IllegalArgumentException("quality must be greater than zero");
+        }
+
+        String timeZone = request.timeZone == null
+                ? ZoneId.systemDefault().getId()
+                : ZoneId.of(requiredText(request.timeZone, "timeZone")).getId();
+        LocalTime dailySplitAt = request.dailySplitAt == null
+                ? LocalTime.MIDNIGHT
+                : LocalTime.parse(requiredText(request.dailySplitAt, "dailySplitAt"));
+
+        StreamConfiguration configuration = new StreamConfiguration();
+        configuration.setAlias(alias);
+        configuration.setCountry(requiredText(request.country, "country"));
+        configuration.setUrl(requiredText(request.url, "url"));
+        configuration.setType(type);
+        configuration.setPreferredQuality(quality);
+        configuration.setTimeZoneId(timeZone);
+        configuration.setDailySplit(request.dailySplit == null || request.dailySplit);
+        configuration.setDailySplitAt(dailySplitAt);
+        configuration.setScheduleWhenAvailable(
+                request.scheduleWhenAvailable == null || request.scheduleWhenAvailable);
+        configuration.setEnabled(request.enabled != null && request.enabled);
+        configuration.setBaseFileName(request.baseFileName == null
+                ? alias
+                : requiredText(request.baseFileName, "baseFileName"));
+        configuration.setDestinationPath(request.destinationPath == null
+                ? defaultDestinationPath()
+                : requiredText(request.destinationPath, "destinationPath"));
+        configuration.setConcatenate(false);
+        configuration.setSub(false);
+        configuration.setLanguage(request.language == null
+                ? "English"
+                : requiredText(request.language, "language"));
+
+        ConfigurationManager configurationManager = context.getSystem()
+                .getManager(ConfigurationManager.class);
+        ValidationResults validationResults = configurationManager.validate(configuration);
+        if (validationResults.fails()) {
+            List<String> messages = new ArrayList<>();
+            for (ValidationResult validationResult : validationResults) {
+                if (!validationResult.isSuccess()) {
+                    messages.add(validationResult.getMessage());
+                }
+            }
+            throw new IllegalStateException(String.join("; ", messages));
+        }
+
+        configurationManager.add(configuration, true);
+        context.debug(RemoteApiServer.class,
+                String.format("remote API created stream %s (%d)", alias, configuration.uid()));
+        return streamResponse(configuration);
+    }
+
+    private Map<String, Object> updateStream(StreamConfiguration configuration, String action, String query) {
         ConfigurationManager configurationManager = context.getSystem().getManager(ConfigurationManager.class);
         TaskManager taskManager = context.getSystem().getManager(TaskManager.class);
 
@@ -351,6 +511,42 @@ public final class RemoteApiServer {
                 taskManager.remove(configuration.uid());
             }
             context.updateSchedules(configuration);
+        } else if ("settings".equals(action)) {
+            String country = queryParameter(query, "country");
+            String timeZone = queryParameter(query, "timeZone");
+            String quality = queryParameter(query, "quality");
+            String dailySplit = queryParameter(query, "dailySplit");
+            String dailySplitAt = queryParameter(query, "dailySplitAt");
+
+            if (country == null && timeZone == null && quality == null
+                    && dailySplit == null && dailySplitAt == null) {
+                throw new IllegalArgumentException(
+                        "country, timeZone, quality, dailySplit, or dailySplitAt is required");
+            }
+            if (country != null) {
+                configuration.setCountry(requiredText(country, "country"));
+            }
+            if (timeZone != null) {
+                configuration.setTimeZoneId(ZoneId.of(timeZone).getId());
+            }
+            if (quality != null) {
+                int preferredQuality = Integer.parseInt(quality);
+                if (preferredQuality <= 0) {
+                    throw new IllegalArgumentException("quality must be greater than zero");
+                }
+                configuration.setPreferredQuality(preferredQuality);
+            }
+            if (dailySplit != null) {
+                if (!"true".equalsIgnoreCase(dailySplit) && !"false".equalsIgnoreCase(dailySplit)) {
+                    throw new IllegalArgumentException("dailySplit must be true or false");
+                }
+                configuration.setDailySplit(Boolean.parseBoolean(dailySplit));
+            }
+            if (dailySplitAt != null) {
+                configuration.setDailySplitAt(LocalTime.parse(dailySplitAt));
+            }
+
+            configurationManager.add(configuration, true);
         } else {
             throw new IllegalArgumentException("unsupported action");
         }
@@ -359,6 +555,33 @@ public final class RemoteApiServer {
                 String.format("remote API action %s stream %s (%d)",
                         action, configuration.getAlias(), configuration.uid()));
         return streamResponse(configuration);
+    }
+
+    private Map<String, Object> probeStream(StreamConfiguration configuration) {
+        SupportManager supportManager = context.getSystem().getManager(SupportManager.class);
+        Support support = supportManager.get(configuration.getUrl());
+        List<Media> medias = support == null
+                ? Collections.emptyList()
+                : supportManager.media(configuration.getUrl());
+
+        List<Map<String, Object>> variants = new ArrayList<>();
+        for (Media media : medias) {
+            Map<String, Object> variant = new LinkedHashMap<>();
+            variant.put("info", media.getInfo());
+            variant.put("quality", media.getQuality() == null ? null : media.getQuality().toString());
+            variant.put("codec", media.getCodec());
+            variant.put("main", media.isMain());
+            variants.add(variant);
+        }
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("uid", configuration.uid());
+        response.put("alias", configuration.getAlias());
+        response.put("supported", support != null);
+        response.put("available", !medias.isEmpty());
+        response.put("mediaCount", medias.size());
+        response.put("variants", variants);
+        return response;
     }
 
     private final class ApiHandler implements HttpHandler {
@@ -382,6 +605,10 @@ public final class RemoteApiServer {
                 }
                 if ("GET".equals(method) && "/api/streams".equals(path)) {
                     sendJson(exchange, 200, streamList());
+                    return;
+                }
+                if ("POST".equals(method) && "/api/streams".equals(path)) {
+                    sendJson(exchange, 201, createStream(exchange));
                     return;
                 }
                 if ("GET".equals(method) && "/api/tasks".equals(path)) {
@@ -419,12 +646,21 @@ public final class RemoteApiServer {
                         return;
                     }
                     if ("POST".equals(method) && parts.length == 5) {
-                        sendJson(exchange, 200, updateStream(configuration, parts[4]));
+                        if ("probe".equals(parts[4])) {
+                            sendJson(exchange, 200, probeStream(configuration));
+                            return;
+                        }
+                        sendJson(exchange, 200, updateStream(
+                                configuration,
+                                parts[4],
+                                exchange.getRequestURI().getRawQuery()));
                         return;
                     }
                 }
                 sendError(exchange, 404, "endpoint not found");
-            } catch (IllegalStateException | IllegalArgumentException ex) {
+            } catch (IllegalArgumentException ex) {
+                sendError(exchange, 400, ex.getMessage());
+            } catch (IllegalStateException ex) {
                 sendError(exchange, 409, ex.getMessage());
             } catch (Exception ex) {
                 context.error(RemoteApiServer.class, "remote API request failed: " + ex.getMessage(), ex);

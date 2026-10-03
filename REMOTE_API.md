@@ -64,10 +64,33 @@ Invoke-RestMethod http://127.0.0.1:8787/api/streams -Headers $headers
 ## Control Endpoints
 
 ```text
+POST /api/streams
 POST /api/streams/{uid}/enable
 POST /api/streams/{uid}/disable
 POST /api/streams/{uid}/restart
 POST /api/streams/{uid}/refresh
+POST /api/streams/{uid}/probe
+POST /api/streams/{uid}/settings?country=USA&timeZone=America%2FNew_York&quality=360&dailySplit=true&dailySplitAt=00%3A00
+```
+
+`POST /api/streams` creates a validated stream configuration through
+`ConfigurationManager`. New streams default to disabled video at 360p, use the
+existing destination root, record whenever available, and split daily at local
+midnight. Alias and URL uniqueness are enforced by the same validation used by
+the Swing interface.
+
+Example:
+
+```powershell
+$body = @{
+  alias = "ExampleNews"
+  country = "ExampleCountry"
+  url = "https://www.youtube.com/@ExampleNews/streams"
+  timeZone = "Etc/UTC"
+} | ConvertTo-Json
+
+Invoke-RestMethod http://127.0.0.1:8787/api/streams `
+  -Method Post -Headers $headers -ContentType "application/json" -Body $body
 ```
 
 - `enable` and `disable` persist the setting through `ConfigurationManager`.
@@ -75,6 +98,10 @@ POST /api/streams/{uid}/refresh
   enabled stream starts again when its schedule is valid, normally within the
   scheduler interval.
 - `refresh` rebuilds the schedule without stopping the current recording.
+- `probe` resolves media variants without enabling the stream or starting a
+  recording.
+- `settings` persists a country, IANA time zone, preferred video quality,
+  daily split state, daily split time, or any combination of those settings.
 
 Example:
 
@@ -83,8 +110,8 @@ Invoke-RestMethod http://127.0.0.1:8787/api/streams/123456/disable `
   -Method Post -Headers $headers
 ```
 
-The first version deliberately does not expose shutdown, deletion, creation, or
-arbitrary command execution.
+The API deliberately does not expose shutdown, deletion, or arbitrary command
+execution.
 
 ## Windows Firewall
 
