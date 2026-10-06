@@ -7,12 +7,15 @@ import com.github.luischavez.videodownloader.util.PlatformUtils;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 public class FFMPEGTask extends LocalProcessTask {
 
     private final Media media;
     private final String command;
     private final String fileName;
+    private final List<String> fileNames;
     private final String destinationPath;
 
     public FFMPEGTask(Context context, Media media,
@@ -25,6 +28,23 @@ public class FFMPEGTask extends LocalProcessTask {
         this.command = command;
 
         this.fileName = fileName;
+        this.fileNames = Collections.singletonList(fileName);
+        this.destinationPath = destinationPath;
+    }
+
+    public FFMPEGTask(Context context, Media media,
+                      String command,
+                      List<String> fileNames, String destinationPath) {
+        super(context);
+
+        if (fileNames == null || fileNames.isEmpty()) {
+            throw new IllegalArgumentException("at least one output file is required");
+        }
+
+        this.media = media;
+        this.command = command;
+        this.fileNames = Collections.unmodifiableList(new ArrayList<>(fileNames));
+        this.fileName = this.fileNames.get(0);
         this.destinationPath = destinationPath;
     }
 
@@ -38,6 +58,10 @@ public class FFMPEGTask extends LocalProcessTask {
 
     public String getFileName() {
         return fileName;
+    }
+
+    public List<String> getFileNames() {
+        return fileNames;
     }
 
     public String getDestinationPath() {

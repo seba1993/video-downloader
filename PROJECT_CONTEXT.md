@@ -123,6 +123,19 @@ Ejemplo: `GenericSupport.jar` debe contener `GenericSupport` y
 10. En soportes HLS, `FFMPEGSupport` genera un comando `ffmpeg`.
 11. `FFMPEGTask` ejecuta ese comando con `cmd.exe /c` en Windows.
 
+Cada stream puede usar uno de estos modos de salida:
+
+- `Video`: MKV con video y audio copiados desde la fuente.
+- `Audio MP3`: audio MP3 a 128 kbps. El valor serializado antiguo `Audio` se
+  interpreta como este modo para mantener compatibilidad.
+- `Audio Opus`: Ogg Opus, 64 kbps VBR, estereo, 48 kHz, perfil `audio`.
+- `Video + Audio Opus`: un solo proceso y una sola descarga generan el MKV y
+  un `.opus` separado. `FFMPEGTask.getFileNames()` expone ambas salidas.
+
+El limite del corte diario se aplica a cada salida del comando dual. RadioCut
+usa una ruta especial: envia sus fragmentos MP3 a un FFmpeg persistente por
+`stdin` cuando se selecciona `Audio Opus`; no admite modos con video.
+
 YouTube usa un flujo hibrido:
 
 - `youtube-support` llama a `yt-dlp --dump-single-json` para obtener formatos.
@@ -170,6 +183,13 @@ Despues copiar los artefactos resultantes a la portable segun corresponda:
 - `generic-support/target/video-downloader-generic-support-1.0.jar` ->
   `..\nuevabranch\supports\GenericSupport.jar`
 - `app/target/Downloader.jar` -> `..\nuevabranch\Downloader.jar`
+
+Los cambios de modos Opus tambien afectan estas tres piezas, que deben
+actualizarse juntas:
+
+- `Downloader.jar`
+- `supports\GenericSupport.jar`
+- `supports\RadioCutSupport.jar`
 
 Verificar siempre que el JAR arranque antes de reemplazar una copia portable
 funcional. Mantener backups cuando se toca `Downloader.jar`.

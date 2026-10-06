@@ -4,6 +4,9 @@ import com.github.luischavez.videodownloader.Context;
 import com.github.luischavez.videodownloader.task.Task;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -55,6 +58,14 @@ public abstract class FFMPEGSupport extends BaseSupport {
         return buildPath(destinationPath, String.format("%s.mp3", baseFileName));
     }
 
+    protected String getAudioOutputFile(String baseFileName, String destinationPath, String extension) {
+        return buildPath(destinationPath, String.format("%s.%s", baseFileName, extension));
+    }
+
+    protected String getVideoOutputFile(String baseFileName, String destinationPath) {
+        return buildPath(destinationPath, String.format("%s.mkv", baseFileName));
+    }
+
     protected String generateAudioCommand(String location, Media media, String outputFile) {
         final Map<String, String> commandHeaders = new HashMap<>();
         commandHeaders.putAll(getHeaders(location));
@@ -78,6 +89,44 @@ public abstract class FFMPEGSupport extends BaseSupport {
                 "ffmpeg -nostdin -xerror %s %s -i \"%s\" -map 0:a:0 -vn -c:a libmp3lame -b:a 128k -f mp3 \"%s\"",
                 options, headers, url, outputFile
         );
+    }
+
+    protected String generateOpusCommand(String location, Media media, String outputFile) {
+        final Map<String, String> commandHeaders = new HashMap<>();
+        commandHeaders.putAll(getHeaders(location));
+        commandHeaders.putAll(LocationRequestUtils.extractHeaders(location));
+        commandHeaders.putAll(LocationRequestUtils.extractHeaders(media.getUrl()));
+
+        final String options = getOptions(media).entrySet().stream()
+                .map(entry -> String.format("-%s %s", entry.getKey(), entry.getValue()))
+                .collect(Collectors.joining(" "));
+
+        final String headers = commandHeaders.isEmpty()
+                ? ""
+                : String.format("-headers \"%s\"",
+                commandHeaders.entrySet().stream()
+                        .map(entry -> String.format("%s: %s", entry.getKey(), entry.getValue()))
+                        .collect(Collectors.joining("\\r\\n")));
+
+        final String url = LocationRequestUtils.sanitize(media.getUrl());
+
+        return String.format(
+                "ffmpeg -nostdin -xerror %s %s -i \"%s\" -map 0:a:0 -vn -ac 2 -ar 48000 "
+                        + "-c:a libopus -application audio -b:a 64k -vbr on "
+                        + "-compression_level 10 -frame_duration 60 -f opus \"%s\"",
+                options, headers, url, outputFile
+        );
+    }
+
+    protected String generateVideoAndOpusCommand(String location, Media media,
+                                                  String videoOutputFile,
+                                                  String opusOutputFile) {
+        return generateCommand(location, media, videoOutputFile)
+                + String.format(
+                " -map 0:a:0 -vn -ac 2 -ar 48000 -c:a libopus -application audio "
+                        + "-b:a 64k -vbr on -compression_level 10 -frame_duration 60 "
+                        + "-f opus \"%s\"",
+                opusOutputFile);
     }
 
     protected String generateCommand(String location, Media media, String outputFile) {
@@ -106,19 +155,25 @@ public abstract class FFMPEGSupport extends BaseSupport {
     }
 
     protected String addDurationLimit(String command, String outputFile, long durationSeconds) {
+        return addDurationLimit(command, Collections.singletonList(outputFile), durationSeconds);
+    }
+
+    protected String addDurationLimit(String command, List<String> outputFiles, long durationSeconds) {
         if (durationSeconds <= 0L) {
             return command;
         }
 
-        String quotedOutput = String.format("\"%s\"", outputFile);
-        int outputIndex = command.lastIndexOf(quotedOutput);
-        if (outputIndex < 0) {
-            return command;
+        String limitedCommand = command;
+        for (String outputFile : outputFiles) {
+            String quotedOutput = String.format("\"%s\"", outputFile);
+            int outputIndex = limitedCommand.lastIndexOf(quotedOutput);
+            if (outputIndex >= 0) {
+                limitedCommand = limitedCommand.substring(0, outputIndex)
+                        + String.format("-t %d ", durationSeconds)
+                        + limitedCommand.substring(outputIndex);
+            }
         }
-
-        return command.substring(0, outputIndex)
-                + String.format("-t %d ", durationSeconds)
-                + command.substring(outputIndex);
+        return limitedCommand;
     }
 
     protected abstract String resolveContent(String location) throws MediaOfflineException;
@@ -176,25 +231,44 @@ public abstract class FFMPEGSupport extends BaseSupport {
     public Task generateTask(String location, Media media, Map<String, Object> params) {
         final String baseFileName = params.get("base_file_name").toString();
         final String destinationPath = params.get("destination_path").toString();
-        final boolean audioOnly = "Audio".equalsIgnoreCase(
-                String.valueOf(params.getOrDefault("output_type", ""))
-        );
+        final String outputType = String.valueOf(params.getOrDefault("output_type", "Video"));
+        final boolean audioMp3 = "Audio".equalsIgnoreCase(outputType)
+                || "Audio MP3".equalsIgnoreCase(outputType);
+        final boolean audioOpus = "Audio Opus".equalsIgnoreCase(outputType);
+        final boolean videoAndAudioOpus = "Video + Audio Opus".equalsIgnoreCase(outputType);
 
-        final String outputFile = getOutputFile(media, baseFileName, destinationPath, audioOnly);
+        final List<String> outputFiles;
+        final String outputFile;
+        String command;
 
-        String command = audioOnly
-                ? generateAudioCommand(location, media, outputFile)
-                : generateCommand(location, media, outputFile);
+        if (audioMp3) {
+            outputFile = getAudioOutputFile(baseFileName, destinationPath, "mp3");
+            outputFiles = Collections.singletonList(outputFile);
+            command = generateAudioCommand(location, media, outputFile);
+        } else if (audioOpus) {
+            outputFile = getAudioOutputFile(baseFileName, destinationPath, "opus");
+            outputFiles = Collections.singletonList(outputFile);
+            command = generateOpusCommand(location, media, outputFile);
+        } else if (videoAndAudioOpus) {
+            outputFile = getVideoOutputFile(baseFileName, destinationPath);
+            String opusOutputFile = getAudioOutputFile(baseFileName, destinationPath, "opus");
+            outputFiles = Arrays.asList(outputFile, opusOutputFile);
+            command = generateVideoAndOpusCommand(location, media, outputFile, opusOutputFile);
+        } else {
+            outputFile = getOutputFile(media, baseFileName, destinationPath);
+            outputFiles = Collections.singletonList(outputFile);
+            command = generateCommand(location, media, outputFile);
+        }
 
         Object durationValue = params.get("max_duration_seconds");
         if (durationValue != null) {
             try {
-                command = addDurationLimit(command, outputFile, Long.parseLong(durationValue.toString()));
+                command = addDurationLimit(command, outputFiles, Long.parseLong(durationValue.toString()));
             } catch (NumberFormatException ignored) {
                 // Invalid optional duration keeps the original command.
             }
         }
 
-        return new FFMPEGTask(getWrappedContext(), media, command, outputFile, destinationPath);
+        return new FFMPEGTask(getWrappedContext(), media, command, outputFiles, destinationPath);
     }
 }

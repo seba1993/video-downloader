@@ -113,12 +113,20 @@ public class RadioCutSupport extends ContextWrapper implements Support {
 
         String baseFileName = String.valueOf(params.get("base_file_name"));
         String destinationPath = String.valueOf(params.get("destination_path"));
+        String outputType = String.valueOf(params.getOrDefault("output_type", "Audio MP3"));
+        boolean opus = "Audio Opus".equalsIgnoreCase(outputType);
+
+        if ("Video".equalsIgnoreCase(outputType)
+                || "Video + Audio Opus".equalsIgnoreCase(outputType)) {
+            throw new IllegalArgumentException("RadioCut only supports Audio MP3 or Audio Opus");
+        }
 
         return new RadioCutTask(
                 getWrappedContext(),
                 (RadioCutMedia) media,
                 destinationPath,
-                baseFileName + ".mp3"
+                baseFileName + (opus ? ".opus" : ".mp3"),
+                opus
         );
     }
 

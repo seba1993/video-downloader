@@ -131,7 +131,9 @@ public class StreamConfigurationDialog extends JDialog {
             if (streamConfiguration == null) return;
 
             enableCheckBox.setSelected(streamConfiguration.isEnabled());
-            typeComboBox.setSelectedItem(streamConfiguration.getType());
+            typeComboBox.setSelectedItem("Audio".equals(streamConfiguration.getType())
+                    ? "Audio MP3"
+                    : streamConfiguration.getType());
             aliasTextField.setText(streamConfiguration.getAlias());
             countryTextField.setText(streamConfiguration.getCountry());
             urlTextField.setText(streamConfiguration.getUrl());
@@ -269,7 +271,9 @@ public class StreamConfigurationDialog extends JDialog {
         //---- typeComboBox ----
         typeComboBox.setModel(new DefaultComboBoxModel<>(new String[] {
             "Video",
-            "Audio"
+            "Audio MP3",
+            "Audio Opus",
+            "Video + Audio Opus"
         }));
         contentPane.add(typeComboBox, CC.xywh(5, 5, 9, 1));
 

@@ -13,6 +13,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -23,6 +24,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class RadioCutTask extends ContextWrapper implements Task {
@@ -35,6 +37,7 @@ public class RadioCutTask extends ContextWrapper implements Task {
     private final RadioCutMedia media;
     private final String destinationPath;
     private final String outputFileName;
+    private final boolean opus;
     private final AtomicBoolean fresh;
     private final AtomicBoolean running;
     private final AtomicBoolean stopNotified;
@@ -46,11 +49,17 @@ public class RadioCutTask extends ContextWrapper implements Task {
 
     public RadioCutTask(Context context, RadioCutMedia media,
                         String destinationPath, String outputFileName) {
+        this(context, media, destinationPath, outputFileName, false);
+    }
+
+    public RadioCutTask(Context context, RadioCutMedia media,
+                        String destinationPath, String outputFileName, boolean opus) {
         super(context);
 
         this.media = media;
         this.destinationPath = destinationPath;
         this.outputFileName = outputFileName;
+        this.opus = opus;
         this.fresh = new AtomicBoolean(true);
         this.running = new AtomicBoolean(false);
         this.stopNotified = new AtomicBoolean(false);
@@ -66,7 +75,7 @@ public class RadioCutTask extends ContextWrapper implements Task {
 
     @Override
     public String details() {
-        return "RadioCut MP3 " + media.getStation();
+        return "RadioCut " + (opus ? "Opus" : "MP3") + " " + media.getStation();
     }
 
     @Override
@@ -105,7 +114,7 @@ public class RadioCutTask extends ContextWrapper implements Task {
         if (currentWorker != null) {
             currentWorker.interrupt();
             if (currentWorker != Thread.currentThread()) {
-                currentWorker.join(5_000L);
+                currentWorker.join(opus ? 40_000L : 5_000L);
             }
         }
 
@@ -117,20 +126,13 @@ public class RadioCutTask extends ContextWrapper implements Task {
     private void record() {
         File outputFile = new File(destinationPath, outputFileName);
 
-        try (FileOutputStream output = new FileOutputStream(outputFile, false)) {
-            while (running.get()) {
-                try {
-                    boolean appended = appendAvailableChunks(output);
-                    if (appended) {
-                        output.flush();
-                    }
-                } catch (InterruptedException ex) {
-                    throw ex;
-                } catch (Exception ex) {
-                    error(RadioCutTask.class, "RadioCut poll failed; retrying " + media.getUrl(), ex);
+        try {
+            if (opus) {
+                recordOpus(outputFile);
+            } else {
+                try (FileOutputStream output = new FileOutputStream(outputFile, false)) {
+                    recordChunks(output);
                 }
-
-                sleepUntilNextPoll();
             }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -139,6 +141,81 @@ public class RadioCutTask extends ContextWrapper implements Task {
         } finally {
             running.set(false);
             notifyStopped();
+        }
+    }
+
+    private void recordChunks(OutputStream output) throws Exception {
+        while (running.get()) {
+            try {
+                boolean appended = appendAvailableChunks(output);
+                if (appended) {
+                    output.flush();
+                }
+            } catch (InterruptedException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                error(RadioCutTask.class, "RadioCut poll failed; retrying " + media.getUrl(), ex);
+            }
+
+            try {
+                sleepUntilNextPoll();
+            } catch (InterruptedException ex) {
+                if (!running.get()) {
+                    break;
+                }
+                throw ex;
+            }
+        }
+    }
+
+    private void recordOpus(File outputFile) throws Exception {
+        ProcessBuilder processBuilder = new ProcessBuilder(
+                "ffmpeg", "-nostdin", "-v", "error", "-y",
+                "-f", "mp3", "-i", "pipe:0", "-vn",
+                "-ac", "2", "-ar", "48000",
+                "-c:a", "libopus", "-application", "audio",
+                "-b:a", "64k", "-vbr", "on",
+                "-compression_level", "10", "-frame_duration", "60",
+                "-f", "opus", outputFile.getAbsolutePath()
+        );
+        processBuilder.redirectErrorStream(true);
+        Process process = processBuilder.start();
+
+        Thread logReader = new Thread(() -> drainProcessOutput(process),
+                "RadioCut-FFmpeg-Log-" + media.getStation());
+        logReader.setDaemon(true);
+        logReader.start();
+
+        try (OutputStream ffmpegInput = process.getOutputStream()) {
+            recordChunks(ffmpegInput);
+        }
+
+        if (!process.waitFor(30L, TimeUnit.SECONDS)) {
+            process.destroy();
+            if (!process.waitFor(5L, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                if (!process.waitFor(5L, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("RadioCut FFmpeg did not stop");
+                }
+            }
+        }
+
+        if (process.exitValue() != 0) {
+            throw new IllegalStateException("RadioCut FFmpeg exited with code " + process.exitValue());
+        }
+    }
+
+    private void drainProcessOutput(Process process) {
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                debug(RadioCutTask.class, "ffmpeg " + line);
+            }
+        } catch (Exception ex) {
+            if (running.get()) {
+                error(RadioCutTask.class, "can't read RadioCut FFmpeg output", ex);
+            }
         }
     }
 
@@ -151,7 +228,7 @@ public class RadioCutTask extends ContextWrapper implements Task {
                 .forEach(listener -> listener.onTaskStop(this));
     }
 
-    private boolean appendAvailableChunks(FileOutputStream output) throws Exception {
+    private boolean appendAvailableChunks(OutputStream output) throws Exception {
         List<Chunk> chunks = new ArrayList<>();
 
         for (long directory : directoriesToPoll()) {
@@ -235,7 +312,7 @@ public class RadioCutTask extends ContextWrapper implements Task {
         return chunks;
     }
 
-    private void appendChunk(Chunk chunk, FileOutputStream output) throws Exception {
+    private void appendChunk(Chunk chunk, OutputStream output) throws Exception {
         String url = trimTrailingSlash(chunk.baseUrl) + "/" + chunk.filename;
         HttpURLConnection connection = openConnection(url);
 

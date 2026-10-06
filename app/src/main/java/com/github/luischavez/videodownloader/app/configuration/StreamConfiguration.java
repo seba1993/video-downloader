@@ -25,7 +25,9 @@ public class StreamConfiguration extends BaseConfiguration {
     private String url;
 
     @Validable(value = NotEmptyValidation.class, name = "Type")
-    @Validable(value = StringInValidation.class, name = "Type", params = {"Video", "Audio"})
+    @Validable(value = StringInValidation.class, name = "Type", params = {
+            "Video", "Audio", "Audio MP3", "Audio Opus", "Video + Audio Opus"
+    })
     private String type;
 
     @Validable(value = NotEmptyValidation.class, name = "Country")

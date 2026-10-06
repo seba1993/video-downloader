@@ -70,7 +70,7 @@ POST /api/streams/{uid}/disable
 POST /api/streams/{uid}/restart
 POST /api/streams/{uid}/refresh
 POST /api/streams/{uid}/probe
-POST /api/streams/{uid}/settings?country=USA&timeZone=America%2FNew_York&quality=360&dailySplit=true&dailySplitAt=00%3A00
+POST /api/streams/{uid}/settings?country=USA&type=Audio%20Opus&timeZone=America%2FNew_York&quality=360&dailySplit=true&dailySplitAt=00%3A00
 ```
 
 `POST /api/streams` creates a validated stream configuration through
@@ -100,8 +100,10 @@ Invoke-RestMethod http://127.0.0.1:8787/api/streams `
 - `refresh` rebuilds the schedule without stopping the current recording.
 - `probe` resolves media variants without enabling the stream or starting a
   recording.
-- `settings` persists a country, IANA time zone, preferred video quality,
-  daily split state, daily split time, or any combination of those settings.
+- `settings` persists a country, output type, IANA time zone, preferred video
+  quality, daily split state, daily split time, or any combination of those
+  settings. Output types are `Video`, `Audio MP3`, `Audio Opus`, and
+  `Video + Audio Opus`.
 
 Example:
 

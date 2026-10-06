@@ -194,8 +194,10 @@ public final class RemoteApiServer {
         if (task instanceof FFMPEGTask) {
             FFMPEGTask ffmpegTask = (FFMPEGTask) task;
             response.put("outputFile", ffmpegTask.getFileName());
+            response.put("outputFiles", ffmpegTask.getFileNames());
         } else {
             response.put("outputFile", null);
+            response.put("outputFiles", Collections.emptyList());
         }
         return response;
     }
@@ -245,6 +247,7 @@ public final class RemoteApiServer {
             if (task instanceof FFMPEGTask) {
                 FFMPEGTask ffmpegTask = (FFMPEGTask) task;
                 item.put("outputFile", ffmpegTask.getFileName());
+                item.put("outputFiles", ffmpegTask.getFileNames());
             }
             response.add(item);
         }
@@ -402,6 +405,19 @@ public final class RemoteApiServer {
         return value.trim();
     }
 
+    private String validatedOutputType(String value) {
+        String type = requiredText(value, "type");
+        if (!"Video".equals(type)
+                && !"Audio".equals(type)
+                && !"Audio MP3".equals(type)
+                && !"Audio Opus".equals(type)
+                && !"Video + Audio Opus".equals(type)) {
+            throw new IllegalArgumentException(
+                    "type must be Video, Audio MP3, Audio Opus, or Video + Audio Opus");
+        }
+        return type;
+    }
+
     private String defaultDestinationPath() {
         for (StreamConfiguration configuration : context.getSystem()
                 .getManager(ConfigurationManager.class)
@@ -431,10 +447,7 @@ public final class RemoteApiServer {
                     "alias may only contain letters, numbers, dot, underscore, or hyphen");
         }
 
-        String type = request.type == null ? "Video" : requiredText(request.type, "type");
-        if (!"Video".equals(type) && !"Audio".equals(type)) {
-            throw new IllegalArgumentException("type must be Video or Audio");
-        }
+        String type = request.type == null ? "Video" : validatedOutputType(request.type);
 
         int quality = request.quality == null ? 360 : request.quality;
         if (quality <= 0) {
@@ -513,18 +526,22 @@ public final class RemoteApiServer {
             context.updateSchedules(configuration);
         } else if ("settings".equals(action)) {
             String country = queryParameter(query, "country");
+            String type = queryParameter(query, "type");
             String timeZone = queryParameter(query, "timeZone");
             String quality = queryParameter(query, "quality");
             String dailySplit = queryParameter(query, "dailySplit");
             String dailySplitAt = queryParameter(query, "dailySplitAt");
 
-            if (country == null && timeZone == null && quality == null
+            if (country == null && type == null && timeZone == null && quality == null
                     && dailySplit == null && dailySplitAt == null) {
                 throw new IllegalArgumentException(
-                        "country, timeZone, quality, dailySplit, or dailySplitAt is required");
+                        "country, type, timeZone, quality, dailySplit, or dailySplitAt is required");
             }
             if (country != null) {
                 configuration.setCountry(requiredText(country, "country"));
+            }
+            if (type != null) {
+                configuration.setType(validatedOutputType(type));
             }
             if (timeZone != null) {
                 configuration.setTimeZoneId(ZoneId.of(timeZone).getId());

@@ -39,7 +39,7 @@ $streams = @(
     @{ Alias = "Manoto"; Country = "Iran"; TimeZone = "Asia/Tehran"; Url = "https://www.youtube.com/@manototv/streams" }
 )
 
-$existing = @(Invoke-RestMethod "$ApiBase/api/streams" -Headers $headers)
+$existing = Invoke-RestMethod "$ApiBase/api/streams" -Headers $headers
 $alHadath = $existing | Where-Object Alias -eq "AlHadath" | Select-Object -First 1
 if ($alHadath) {
     Invoke-RestMethod "$ApiBase/api/streams/$($alHadath.uid)/settings?country=SaudiArabia&timeZone=Asia%2FRiyadh" `
@@ -70,6 +70,7 @@ foreach ($definition in $streams) {
             $configuration = Invoke-RestMethod "$ApiBase/api/streams" `
                 -Method Post -Headers $jsonHeaders -Body $body
             $created = $true
+            $existing += $configuration
         }
 
         $probe = Invoke-RestMethod "$ApiBase/api/streams/$($configuration.uid)/probe" `
