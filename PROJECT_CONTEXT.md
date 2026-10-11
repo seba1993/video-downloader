@@ -310,6 +310,20 @@ Remote:
 
 ## Ultimos Cambios Relevantes
 
+- `2026-10-11 Pausa diaria por senal`: selector `Continuous`, `Split Daily`
+  y `Daily Pause` en la GUI. La pausa usa `dailyPause`, `dailyPauseAt` y
+  `dailyResumeAt` en la zona IANA de la senal. Las configuraciones antiguas
+  conservan su comportamiento. Durante la pausa no se consulta la fuente
+  ni se inicia FFmpeg; al retomar se resuelve nuevamente y se usa la fecha local.
+  La pausa tiene prioridad sobre `dailySplit`; las horas iguales se rechazan.
+  Horas inexistentes por DST se desplazan adelante, horas repetidas usan la
+  primera ocurrencia. Los horarios semanales siguen limitando la grabacion.
+  Politica operativa actual en la portable: las 74 configuraciones de USA
+  mantienen `dailyPause=false`, `dailySplit=true` y `dailySplitAt=00:00`,
+  usando hora del Este para nacionales y hora local para filiales. Esto no
+  habilita automaticamente las senales deshabilitadas. Los archivos `.bin`
+  operativos de `nuevabranch` no forman parte del repositorio Git.
+
 - `2026-09-28 Rotacion diaria por zona horaria`: cada stream puede usar una
   zona IANA propia para carpetas y nombres, y opcionalmente cortar/reiniciar la
   grabacion a una hora diaria configurable. Las configuraciones anteriores

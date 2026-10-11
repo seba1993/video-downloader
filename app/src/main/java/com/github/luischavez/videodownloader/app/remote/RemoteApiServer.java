@@ -186,6 +186,9 @@ public final class RemoteApiServer {
         response.put("timeZone", configuration.getTimeZoneId());
         response.put("dailySplit", configuration.isDailySplit());
         response.put("dailySplitAt", configuration.getDailySplitAt().toString());
+        response.put("dailyPause", configuration.isDailyPause());
+        response.put("dailyPauseAt", configuration.getDailyPauseAt().toString());
+        response.put("dailyResumeAt", configuration.getDailyResumeAt().toString());
         response.put("scheduleWhenAvailable", configuration.isScheduleWhenAvailable());
         response.put("status", taskStatus(configuration, task));
         response.put("pid", task != null && task.isRunning() ? task.pid() : null);
@@ -208,6 +211,9 @@ public final class RemoteApiServer {
         }
         if (task != null && task.isRunning()) {
             return "recording";
+        }
+        if (com.github.luischavez.videodownloader.app.task.StreamTime.isDailyPaused(configuration, Instant.now())) {
+            return "paused";
         }
         return "waiting";
     }
@@ -371,6 +377,9 @@ public final class RemoteApiServer {
         private String timeZone;
         private Boolean dailySplit;
         private String dailySplitAt;
+        private Boolean dailyPause;
+        private String dailyPauseAt;
+        private String dailyResumeAt;
         private Boolean scheduleWhenAvailable;
         private Boolean enabled;
         private String baseFileName;
@@ -470,6 +479,10 @@ public final class RemoteApiServer {
         configuration.setTimeZoneId(timeZone);
         configuration.setDailySplit(request.dailySplit == null || request.dailySplit);
         configuration.setDailySplitAt(dailySplitAt);
+        configuration.setDailyPause(Boolean.TRUE.equals(request.dailyPause));
+        configuration.setDailyPauseAt(request.dailyPauseAt == null ? LocalTime.MIDNIGHT : LocalTime.parse(request.dailyPauseAt));
+        configuration.setDailyResumeAt(request.dailyResumeAt == null ? LocalTime.of(5, 0) : LocalTime.parse(request.dailyResumeAt));
+        configuration.validateDailyPause();
         configuration.setScheduleWhenAvailable(
                 request.scheduleWhenAvailable == null || request.scheduleWhenAvailable);
         configuration.setEnabled(request.enabled != null && request.enabled);
@@ -525,17 +538,24 @@ public final class RemoteApiServer {
             }
             context.updateSchedules(configuration);
         } else if ("settings".equals(action)) {
+            StreamConfiguration updated = new StreamConfiguration(configuration.uid());
+            updated.copy(configuration);
+            configuration = updated;
             String country = queryParameter(query, "country");
             String type = queryParameter(query, "type");
             String timeZone = queryParameter(query, "timeZone");
             String quality = queryParameter(query, "quality");
             String dailySplit = queryParameter(query, "dailySplit");
             String dailySplitAt = queryParameter(query, "dailySplitAt");
+            String dailyPause = queryParameter(query, "dailyPause");
+            String dailyPauseAt = queryParameter(query, "dailyPauseAt");
+            String dailyResumeAt = queryParameter(query, "dailyResumeAt");
 
             if (country == null && type == null && timeZone == null && quality == null
-                    && dailySplit == null && dailySplitAt == null) {
+                    && dailySplit == null && dailySplitAt == null
+                    && dailyPause == null && dailyPauseAt == null && dailyResumeAt == null) {
                 throw new IllegalArgumentException(
-                        "country, type, timeZone, quality, dailySplit, or dailySplitAt is required");
+                        "at least one stream setting is required");
             }
             if (country != null) {
                 configuration.setCountry(requiredText(country, "country"));
@@ -562,6 +582,19 @@ public final class RemoteApiServer {
             if (dailySplitAt != null) {
                 configuration.setDailySplitAt(LocalTime.parse(dailySplitAt));
             }
+            if (dailyPause != null) {
+                if (!"true".equalsIgnoreCase(dailyPause) && !"false".equalsIgnoreCase(dailyPause)) {
+                    throw new IllegalArgumentException("dailyPause must be true or false");
+                }
+                configuration.setDailyPause(Boolean.parseBoolean(dailyPause));
+            }
+            if (dailyPauseAt != null) {
+                configuration.setDailyPauseAt(LocalTime.parse(dailyPauseAt));
+            }
+            if (dailyResumeAt != null) {
+                configuration.setDailyResumeAt(LocalTime.parse(dailyResumeAt));
+            }
+            configuration.validateDailyPause();
 
             configurationManager.add(configuration, true);
         } else {

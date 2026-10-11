@@ -115,6 +115,26 @@ Invoke-RestMethod http://127.0.0.1:8787/api/streams/123456/disable `
 The API deliberately does not expose shutdown, deletion, or arbitrary command
 execution.
 
+## Daily Pause
+
+`dailyPause` defaults to `false` for existing and new configurations. When enabled,
+`dailyPauseAt` (default `00:00`) stops recording and `dailyResumeAt` (default `05:00`)
+resumes it in the stream's `timeZone`. These fields are accepted by stream creation
+and the `settings` endpoint and returned by stream queries. The API reports
+`paused` while an enabled stream is inside its pause window and not recording.
+
+```text
+POST /api/streams/{uid}/settings?dailyPause=true&dailyPauseAt=00%3A00&dailyResumeAt=05%3A00&timeZone=America%2FNew_York
+```
+
+Pause takes priority over daily splitting. Set `dailyPause=false` to restore the
+existing daily split/continuous policy. No downloads or source resolution occur
+during a pause. Resume triggers a fresh resolution attempt, not a guarantee that
+an offline source will become available. Existing weekly schedules still apply.
+Windows crossing midnight are supported; equal stop/resume times are rejected.
+DST gaps shift the configured time forward by the gap; repeated times use the
+first occurrence. Invalid settings are rejected without changing the configuration.
+
 ## Windows Firewall
 
 LAN access may require an inbound Windows Firewall rule for TCP port `8787`.

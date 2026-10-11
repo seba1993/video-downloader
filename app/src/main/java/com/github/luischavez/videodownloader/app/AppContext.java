@@ -64,7 +64,10 @@ public class AppContext extends BaseContext implements ManagerListener,
 
         long uid = streamConfiguration.uid();
 
-        scheduleManager.remove(uid);
+        ScheduleManager.ScheduleEntry previous = scheduleManager.remove(uid);
+        if (previous != null && previous.getTask() instanceof ScheduleStreamTask) {
+            ((ScheduleStreamTask) previous.getTask()).cancelTimers();
+        }
 
         if (configurationManager.find(streamConfiguration.uid()) == null) return;
 
@@ -103,7 +106,9 @@ public class AppContext extends BaseContext implements ManagerListener,
         updateStreamSchedule(streamConfiguration);
         updateConcatenateSchedule(streamConfiguration);
 
-        if (!streamConfiguration.isEnabled() || (!streamConfiguration.isScheduleWhenAvailable() && streamConfiguration.getSchedules().isEmpty())) {
+        if (!streamConfiguration.isEnabled()
+                || com.github.luischavez.videodownloader.app.task.StreamTime.isDailyPaused(streamConfiguration, java.time.Instant.now())
+                || (!streamConfiguration.isScheduleWhenAvailable() && streamConfiguration.getSchedules().isEmpty())) {
             final TaskManager taskManager = getSystem().getManager(TaskManager.class);
             final Task task = taskManager.get(streamConfiguration.uid());
 

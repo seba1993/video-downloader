@@ -41,6 +41,10 @@ public class StreamConfiguration extends BaseConfiguration {
 
     private LocalTime dailySplitAt;
 
+    private boolean dailyPause;
+    private LocalTime dailyPauseAt;
+    private LocalTime dailyResumeAt;
+
     @Validable(value = NotEmptyValidation.class, name = "File Name")
     private String baseFileName;
 
@@ -154,6 +158,36 @@ public class StreamConfiguration extends BaseConfiguration {
         this.dailySplitAt = dailySplitAt;
     }
 
+    public boolean isDailyPause() {
+        return dailyPause;
+    }
+
+    public void setDailyPause(boolean dailyPause) {
+        this.dailyPause = dailyPause;
+    }
+
+    public LocalTime getDailyPauseAt() {
+        return dailyPauseAt == null ? LocalTime.MIDNIGHT : dailyPauseAt;
+    }
+
+    public void setDailyPauseAt(LocalTime dailyPauseAt) {
+        this.dailyPauseAt = dailyPauseAt;
+    }
+
+    public LocalTime getDailyResumeAt() {
+        return dailyResumeAt == null ? LocalTime.of(5, 0) : dailyResumeAt;
+    }
+
+    public void setDailyResumeAt(LocalTime dailyResumeAt) {
+        this.dailyResumeAt = dailyResumeAt;
+    }
+
+    public void validateDailyPause() {
+        if (isDailyPause() && getDailyPauseAt().equals(getDailyResumeAt())) {
+            throw new IllegalArgumentException("Daily pause and resume times must be different");
+        }
+    }
+
     public String getBaseFileName() {
         return baseFileName;
     }
@@ -244,6 +278,9 @@ public class StreamConfiguration extends BaseConfiguration {
         setTimeZoneId(streamConfiguration.getTimeZoneId());
         setDailySplit(streamConfiguration.isDailySplit());
         setDailySplitAt(streamConfiguration.getDailySplitAt());
+        setDailyPause(streamConfiguration.isDailyPause());
+        setDailyPauseAt(streamConfiguration.getDailyPauseAt());
+        setDailyResumeAt(streamConfiguration.getDailyResumeAt());
         setBaseFileName(streamConfiguration.getBaseFileName());
         setDestinationPath(streamConfiguration.getDestinationPath());
         setScheduleWhenAvailable(streamConfiguration.isScheduleWhenAvailable());

@@ -4,6 +4,8 @@ import com.github.luischavez.videodownloader.Context;
 import com.github.luischavez.videodownloader.app.configuration.StreamConfiguration;
 import com.github.luischavez.videodownloader.configuration.ConfigurationManager;
 import com.github.luischavez.videodownloader.schedule.KeepRunningScheduleTask;
+import com.github.luischavez.videodownloader.schedule.ScheduleManager.ScheduleEntry;
+import com.github.luischavez.videodownloader.schedule.ScheduleManager;
 import com.github.luischavez.videodownloader.support.*;
 import com.github.luischavez.videodownloader.task.Task;
 import com.github.luischavez.videodownloader.task.TaskManager;
@@ -37,6 +39,7 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
     private ScheduledFuture<?> dailyRotationFuture;
     private Task dailyRotationTask;
     private String dailyRotationSignature;
+    private ScheduledFuture<?> dailyPauseFuture;
 
     public ScheduleStreamTask(Context context, long tag) {
         super(context);
@@ -45,6 +48,7 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
 
         refresh();
         scheduleDailyRotationIfNeeded();
+        scheduleDailyPauseIfNeeded();
     }
 
     public void refresh() {
@@ -89,8 +93,70 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
         dailyRotationSignature = null;
     }
 
+    public synchronized void cancelTimers() {
+        cancelDailyRotation();
+        if (dailyPauseFuture != null) {
+            dailyPauseFuture.cancel(false);
+            dailyPauseFuture = null;
+        }
+    }
+
+    private void stopForDailyPause() {
+        cancelDailyRotation();
+        TaskManager manager = getSystem().getManager(TaskManager.class);
+        if (manager.get(tag) != null) {
+            manager.remove(tag);
+        }
+        task = null;
+    }
+
+    private synchronized void scheduleDailyPauseIfNeeded() {
+        if (streamConfiguration == null || !streamConfiguration.isEnabled()
+                || !streamConfiguration.isDailyPause()) {
+            if (dailyPauseFuture != null) {
+                dailyPauseFuture.cancel(false);
+                dailyPauseFuture = null;
+            }
+            return;
+        }
+        if (dailyPauseFuture != null && !dailyPauseFuture.isDone()) {
+            return;
+        }
+        Instant now = Instant.now();
+        ZonedDateTime boundary = StreamTime.nextDailyPauseBoundary(streamConfiguration, now);
+        long delay = Math.max(1L, java.time.Duration.between(now, boundary.toInstant()).toMillis());
+        dailyPauseFuture = DAILY_ROTATION_EXECUTOR.schedule(this::onDailyPauseBoundary, delay, TimeUnit.MILLISECONDS);
+        debug(ScheduleStreamTask.class, String.format("daily pause boundary tag=%d next=%s", tag, boundary));
+    }
+
+    private synchronized void onDailyPauseBoundary() {
+        dailyPauseFuture = null;
+        ScheduleEntry entry = getSystem().getManager(ScheduleManager.class).get(tag);
+        if (entry == null || entry.getTask() != this) {
+            return;
+        }
+        refresh();
+        if (streamConfiguration == null || !streamConfiguration.isEnabled()
+                || !streamConfiguration.isDailyPause()) {
+            return;
+        }
+        try {
+            if (StreamTime.isDailyPaused(streamConfiguration, Instant.now())) {
+                stopForDailyPause();
+                debug(ScheduleStreamTask.class, "daily pause started tag=" + tag);
+            } else if (entry.getSchedule().calculateScheduleRange().isValid()) {
+                debug(ScheduleStreamTask.class, "daily pause ended tag=" + tag);
+                generateTask();
+            }
+        } catch (Exception ex) {
+            error(ScheduleStreamTask.class, "daily pause transition failed tag=" + tag, ex);
+        } finally {
+            scheduleDailyPauseIfNeeded();
+        }
+    }
+
     private synchronized void scheduleDailyRotationIfNeeded() {
-        if (streamConfiguration == null || !streamConfiguration.isDailySplit()
+        if (streamConfiguration == null || !streamConfiguration.isDailySplit() || streamConfiguration.isDailyPause()
                 || task == null || !task.isRunning()) {
             cancelDailyRotation();
             return;
@@ -131,6 +197,7 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
 
         if (streamConfiguration == null || !streamConfiguration.isEnabled()
                 || !streamConfiguration.isDailySplit()
+                || streamConfiguration.isDailyPause()
                 || !expectedSignature.equals(buildDailyRotationSignature())) {
             scheduleDailyRotationIfNeeded();
             return;
@@ -162,7 +229,13 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
         refresh();
 
         if (streamConfiguration == null || !streamConfiguration.isEnabled()) {
-            cancelDailyRotation();
+            cancelTimers();
+            return;
+        }
+
+        scheduleDailyPauseIfNeeded();
+        if (StreamTime.isDailyPaused(streamConfiguration, Instant.now())) {
+            stopForDailyPause();
             return;
         }
 
@@ -181,6 +254,7 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
         // starting FFmpeg so a disable performed in the meantime takes effect.
         refresh();
         if (streamConfiguration == null || !streamConfiguration.isEnabled()
+                || StreamTime.isDailyPaused(streamConfiguration, Instant.now())
                 || !location.equals(streamConfiguration.getUrl())
                 || (task != null && (task.isFresh() || task.isRunning()))) {
             cancelDailyRotation();
@@ -216,9 +290,11 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
             taskParameters.put("destination_path", destinationPath);
             taskParameters.put("output_type", streamConfiguration.getType());
 
-            if (streamConfiguration.isDailySplit()) {
-                long millisUntilSplit = StreamTime.millisUntilNextDailySplit(
-                        streamConfiguration, Instant.now());
+            if (streamConfiguration.isDailySplit() || streamConfiguration.isDailyPause()) {
+                Instant now = Instant.now();
+                long millisUntilSplit = streamConfiguration.isDailyPause()
+                        ? java.time.Duration.between(now, StreamTime.nextDailyPauseBoundary(streamConfiguration, now).toInstant()).toMillis()
+                        : StreamTime.millisUntilNextDailySplit(streamConfiguration, now);
                 long secondsUntilSplit = Math.max(1L, (millisUntilSplit + 999L) / 1_000L);
                 taskParameters.put("max_duration_seconds", secondsUntilSplit);
             }
@@ -227,6 +303,7 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
 
             refresh();
             if (streamConfiguration == null || !streamConfiguration.isEnabled()
+                    || StreamTime.isDailyPaused(streamConfiguration, Instant.now())
                     || !location.equals(streamConfiguration.getUrl())
                     || (task != null && (task.isFresh() || task.isRunning()))) {
                 cancelDailyRotation();
@@ -245,8 +322,8 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
     }
 
     @Override
-    protected void doDisable() throws Exception {
-        cancelDailyRotation();
+    protected synchronized void doDisable() throws Exception {
+        cancelTimers();
         if (task != null) {
             task.kill();
         }

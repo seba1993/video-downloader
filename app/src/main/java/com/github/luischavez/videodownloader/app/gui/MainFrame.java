@@ -343,11 +343,22 @@ public class MainFrame extends JFrame implements ActionListener, WindowListener 
             streamConfiguration.setCountry(streamConfigurationDialog.countryTextField.getText());
             streamConfiguration.setPreferredQuality(Integer.valueOf(streamConfigurationDialog.qualitySpinner.getValue().toString()));
             streamConfiguration.setTimeZoneId(streamConfigurationDialog.timeZoneComboBox.getSelectedItem().toString());
-            streamConfiguration.setDailySplit(streamConfigurationDialog.dailySplitCheckBox.isSelected());
+            streamConfiguration.setDailySplit(streamConfigurationDialog.recordingModeComboBox.getSelectedIndex() == 1);
             streamConfiguration.setDailySplitAt(
                     LocalTime.of(
                             Integer.valueOf(streamConfigurationDialog.dailySplitHourSpinner.getValue().toString()),
                             Integer.valueOf(streamConfigurationDialog.dailySplitMinuteSpinner.getValue().toString())));
+            streamConfiguration.setDailyPause(streamConfigurationDialog.recordingModeComboBox.getSelectedIndex() == 2);
+            streamConfiguration.setDailyPauseAt(streamConfiguration.getDailySplitAt());
+            streamConfiguration.setDailyResumeAt(LocalTime.of(
+                    Integer.valueOf(streamConfigurationDialog.dailyResumeHourSpinner.getValue().toString()),
+                    Integer.valueOf(streamConfigurationDialog.dailyResumeMinuteSpinner.getValue().toString())));
+            try {
+                streamConfiguration.validateDailyPause();
+            } catch (IllegalArgumentException ex) {
+                JOptionPane.showMessageDialog(streamConfigurationDialog, ex.getMessage(), "Invalid daily pause", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
             streamConfiguration.setScheduleWhenAvailable(streamConfigurationDialog.scheduleCheckBox.isSelected());
             streamConfiguration.setSchedules(new ArrayList<>(streamConfigurationDialog.scheduleTableModel.getSchedules()));
             streamConfiguration.setConcatenate(streamConfigurationDialog.concatenateCheckBox.isSelected());

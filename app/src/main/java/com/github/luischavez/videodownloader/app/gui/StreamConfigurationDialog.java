@@ -51,7 +51,7 @@ public class StreamConfigurationDialog extends JDialog {
         Collections.sort(timeZones);
         timeZoneComboBox.setModel(new DefaultComboBoxModel<>(timeZones.toArray(new String[0])));
         timeZoneComboBox.setSelectedItem(ZoneId.systemDefault().getId());
-        dailySplitCheckBox.addActionListener(actionEvent -> updateDailySplitControls());
+        recordingModeComboBox.addActionListener(actionEvent -> updateDailySplitControls());
         updateDailySplitControls();
 
         addScheduleButton.addActionListener((actionEvent) -> {
@@ -88,9 +88,11 @@ public class StreamConfigurationDialog extends JDialog {
     }
 
     private void updateDailySplitControls() {
-        boolean enabled = dailySplitCheckBox.isSelected();
+        boolean enabled = recordingModeComboBox.getSelectedIndex() != 0;
         dailySplitHourSpinner.setEnabled(enabled);
         dailySplitMinuteSpinner.setEnabled(enabled);
+        dailyResumeHourSpinner.setEnabled(recordingModeComboBox.getSelectedIndex() == 2);
+        dailyResumeMinuteSpinner.setEnabled(recordingModeComboBox.getSelectedIndex() == 2);
     }
 
     public void open(String... alias) {
@@ -116,9 +118,11 @@ public class StreamConfigurationDialog extends JDialog {
         fileNameTextField.setText("");
         destinationTextField.setText("");
         timeZoneComboBox.setSelectedItem(ZoneId.systemDefault().getId());
-        dailySplitCheckBox.setSelected(false);
+        recordingModeComboBox.setSelectedIndex(0);
         dailySplitHourSpinner.setValue(0);
         dailySplitMinuteSpinner.setValue(0);
+        dailyResumeHourSpinner.setValue(5);
+        dailyResumeMinuteSpinner.setValue(0);
         updateDailySplitControls();
         scheduleTableModel.clear();
 
@@ -139,16 +143,20 @@ public class StreamConfigurationDialog extends JDialog {
             urlTextField.setText(streamConfiguration.getUrl());
             qualitySpinner.setValue(streamConfiguration.getPreferredQuality());
             timeZoneComboBox.setSelectedItem(streamConfiguration.getTimeZoneId());
-            dailySplitCheckBox.setSelected(streamConfiguration.isDailySplit());
-            dailySplitHourSpinner.setValue(streamConfiguration.getDailySplitAt().getHour());
-            dailySplitMinuteSpinner.setValue(streamConfiguration.getDailySplitAt().getMinute());
+            recordingModeComboBox.setSelectedIndex(streamConfiguration.isDailyPause() ? 2 : streamConfiguration.isDailySplit() ? 1 : 0);
+            LocalTime cutAt = streamConfiguration.isDailyPause() ? streamConfiguration.getDailyPauseAt() : streamConfiguration.getDailySplitAt();
+            dailySplitHourSpinner.setValue(cutAt.getHour());
+            dailySplitMinuteSpinner.setValue(cutAt.getMinute());
+            dailyResumeHourSpinner.setValue(streamConfiguration.getDailyResumeAt().getHour());
+            dailyResumeMinuteSpinner.setValue(streamConfiguration.getDailyResumeAt().getMinute());
             updateDailySplitControls();
             fileNameTextField.setText(streamConfiguration.getBaseFileName());
             destinationTextField.setText(streamConfiguration.getDestinationPath());
             scheduleCheckBox.setSelected(streamConfiguration.isScheduleWhenAvailable());
             concatenateCheckBox.setSelected(streamConfiguration.isConcatenate());
-            concatenateHourSpinner.setValue(streamConfiguration.getConcatenateAt().getHour());
-            concatenateMinuteSpinner.setValue(streamConfiguration.getConcatenateAt().getMinute());
+            LocalTime concatenateAt = streamConfiguration.getConcatenateAt() == null ? LocalTime.MIDNIGHT : streamConfiguration.getConcatenateAt();
+            concatenateHourSpinner.setValue(concatenateAt.getHour());
+            concatenateMinuteSpinner.setValue(concatenateAt.getMinute());
             concatenateTextField.setText(streamConfiguration.getConcatenationPath());
             subCheckBox.setSelected(streamConfiguration.isSub());
             languageComboBox.setSelectedItem(streamConfiguration.getLanguage());
@@ -205,11 +213,13 @@ public class StreamConfigurationDialog extends JDialog {
         destinationButton = new JButton();
         timeZoneLabel = new JLabel();
         timeZoneComboBox = new JComboBox<>();
-        dailySplitCheckBox = new JCheckBox();
+        recordingModeComboBox = new JComboBox<>(new String[] {"Continuous", "Split Daily", "Daily Pause"});
         dailySplitAtLabel = new JLabel();
         dailySplitHourSpinner = new JSpinner();
         dailySplitSeparatorLabel = new JLabel();
         dailySplitMinuteSpinner = new JSpinner();
+        dailyResumeHourSpinner = new JSpinner(new SpinnerNumberModel(5, 0, 23, 1));
+        dailyResumeMinuteSpinner = new JSpinner(new SpinnerNumberModel(0, 0, 59, 1));
         scheduleCheckBox = new JCheckBox();
         panel1 = new JPanel();
         vSpacer3 = new JPanel(null);
@@ -250,15 +260,15 @@ public class StreamConfigurationDialog extends JDialog {
         Container contentPane = getContentPane();
         contentPane.setLayout(new FormLayout(
             "default, $lcgap, left:default, $lcgap, default, $lcgap, center:[4dlu,min], $lcgap, default, $lcgap, default:grow, 2*($lcgap, default)",
-            "12*(default, $lgap), pref, 7*($lgap, default)"));
+            "13*(default, $lgap), pref, 7*($lgap, default)"));
         contentPane.add(vSpacer1, CC.xywh(3, 1, 11, 1));
 
         //---- enableCheckBox ----
         enableCheckBox.setText("Enable");
         enableCheckBox.setSelected(true);
         contentPane.add(enableCheckBox, CC.xywh(3, 3, 9, 1));
-        contentPane.add(hSpacer1, CC.xywh(1, 2, 1, 37));
-        contentPane.add(hSpacer2, CC.xywh(15, 2, 1, 37));
+        contentPane.add(hSpacer1, CC.xywh(1, 2, 1, 39));
+        contentPane.add(hSpacer2, CC.xywh(15, 2, 1, 39));
 
         //---- saveButton ----
         saveButton.setText("Save");
@@ -319,9 +329,7 @@ public class StreamConfigurationDialog extends JDialog {
         contentPane.add(timeZoneLabel, CC.xy(3, 19));
         contentPane.add(timeZoneComboBox, CC.xywh(5, 19, 9, 1));
 
-        //---- dailySplitCheckBox ----
-        dailySplitCheckBox.setText("Split Daily");
-        contentPane.add(dailySplitCheckBox, CC.xywh(3, 21, 3, 1));
+        contentPane.add(recordingModeComboBox, CC.xywh(3, 21, 3, 1));
 
         //---- dailySplitAtLabel ----
         dailySplitAtLabel.setText("Cut At");
@@ -338,10 +346,14 @@ public class StreamConfigurationDialog extends JDialog {
         //---- dailySplitMinuteSpinner ----
         dailySplitMinuteSpinner.setModel(new SpinnerNumberModel(0, 0, 59, 1));
         contentPane.add(dailySplitMinuteSpinner, CC.xy(13, 21));
+        contentPane.add(new JLabel("Resume At"), CC.xy(7, 23));
+        contentPane.add(dailyResumeHourSpinner, CC.xy(9, 23));
+        contentPane.add(new JLabel(":"), CC.xy(11, 23));
+        contentPane.add(dailyResumeMinuteSpinner, CC.xy(13, 23));
 
         //---- scheduleCheckBox ----
         scheduleCheckBox.setText("Schedule When Available");
-        contentPane.add(scheduleCheckBox, CC.xywh(3, 23, 9, 1));
+        contentPane.add(scheduleCheckBox, CC.xywh(3, 25, 9, 1));
 
         //======== panel1 ========
         {
@@ -432,47 +444,47 @@ public class StreamConfigurationDialog extends JDialog {
             panel1.add(scrollPane1, CC.xywh(3, 5, 27, 1));
             panel1.add(vSpacer4, CC.xywh(3, 7, 27, 1));
         }
-        contentPane.add(panel1, CC.xywh(3, 25, 11, 1));
+        contentPane.add(panel1, CC.xywh(3, 27, 11, 1));
 
         //---- concatenateCheckBox ----
         concatenateCheckBox.setText("Concatenate");
-        contentPane.add(concatenateCheckBox, CC.xywh(3, 27, 9, 1));
+        contentPane.add(concatenateCheckBox, CC.xywh(3, 29, 9, 1));
 
         //---- label15 ----
         label15.setText("Start At");
-        contentPane.add(label15, CC.xy(3, 29));
+        contentPane.add(label15, CC.xy(3, 31));
 
         //---- concatenateHourSpinner ----
         concatenateHourSpinner.setModel(new SpinnerNumberModel(0, 0, 23, 1));
-        contentPane.add(concatenateHourSpinner, CC.xy(5, 29));
+        contentPane.add(concatenateHourSpinner, CC.xy(5, 31));
 
         //---- label16 ----
         label16.setText(":");
-        contentPane.add(label16, CC.xy(7, 29, CC.CENTER, CC.DEFAULT));
+        contentPane.add(label16, CC.xy(7, 31, CC.CENTER, CC.DEFAULT));
 
         //---- concatenateMinuteSpinner ----
         concatenateMinuteSpinner.setModel(new SpinnerNumberModel(0, 0, 59, 1));
-        contentPane.add(concatenateMinuteSpinner, CC.xy(9, 29));
+        contentPane.add(concatenateMinuteSpinner, CC.xy(9, 31));
 
         //---- label12 ----
         label12.setText("Destination");
-        contentPane.add(label12, CC.xy(3, 31));
+        contentPane.add(label12, CC.xy(3, 33));
 
         //---- concatenateTextField ----
         concatenateTextField.setEditable(false);
-        contentPane.add(concatenateTextField, CC.xywh(5, 31, 7, 1));
+        contentPane.add(concatenateTextField, CC.xywh(5, 33, 7, 1));
 
         //---- concatenateDestinationButton ----
         concatenateDestinationButton.setText("Browse");
-        contentPane.add(concatenateDestinationButton, CC.xy(13, 31));
+        contentPane.add(concatenateDestinationButton, CC.xy(13, 33));
 
         //---- subCheckBox ----
         subCheckBox.setText("Sub");
-        contentPane.add(subCheckBox, CC.xywh(3, 33, 9, 1));
+        contentPane.add(subCheckBox, CC.xywh(3, 35, 9, 1));
 
         //---- label14 ----
         label14.setText("Language");
-        contentPane.add(label14, CC.xy(3, 35));
+        contentPane.add(label14, CC.xy(3, 37));
 
         //---- languageComboBox ----
         languageComboBox.setModel(new DefaultComboBoxModel<>(new String[] {
@@ -481,7 +493,7 @@ public class StreamConfigurationDialog extends JDialog {
             "French",
             "Portuguese"
         }));
-        contentPane.add(languageComboBox, CC.xywh(5, 35, 7, 1, CC.LEFT, CC.DEFAULT));
+        contentPane.add(languageComboBox, CC.xywh(5, 37, 7, 1, CC.LEFT, CC.DEFAULT));
 
         //======== scrollPane2 ========
         {
@@ -502,8 +514,8 @@ public class StreamConfigurationDialog extends JDialog {
             });
             scrollPane2.setViewportView(subList);
         }
-        contentPane.add(scrollPane2, CC.xywh(3, 37, 11, 1));
-        contentPane.add(vSpacer2, CC.xywh(3, 39, 11, 1));
+        contentPane.add(scrollPane2, CC.xywh(3, 39, 11, 1));
+        contentPane.add(vSpacer2, CC.xywh(3, 41, 11, 1));
         pack();
         setLocationRelativeTo(getOwner());
 
@@ -552,7 +564,9 @@ public class StreamConfigurationDialog extends JDialog {
     public JButton destinationButton;
     private JLabel timeZoneLabel;
     public JComboBox<String> timeZoneComboBox;
-    public JCheckBox dailySplitCheckBox;
+    public JComboBox<String> recordingModeComboBox;
+    public JSpinner dailyResumeHourSpinner;
+    public JSpinner dailyResumeMinuteSpinner;
     private JLabel dailySplitAtLabel;
     public JSpinner dailySplitHourSpinner;
     private JLabel dailySplitSeparatorLabel;
