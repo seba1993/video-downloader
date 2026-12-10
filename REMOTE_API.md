@@ -49,6 +49,14 @@ GET /api/system
 
 `limit` is restricted to a maximum of 500 log lines.
 
+Recording reliability diagnostics are documented in `RECORDING_RELIABILITY.md`.
+Stream queries include `lastAttemptAt`, `lastAttemptFinishedAt`, `lastError`,
+`lastErrorAt`, `lastProgressAt`, `outputBytes`, `progressState`, `attemptCount`
+and `stallRestartCount`. Diagnostic timestamps are UTC; errors are historical
+and retained after recovery. These values reset with the schedule/app instance.
+Additional status values are `starting`, `resolving`, `error` and `stalled`.
+Neither a status transition nor an API outage proves that an output file closed.
+
 Stream responses include `timeZone`, `dailySplit` and `dailySplitAt`. These
 values describe the zone used for file/folder dates and the optional daily
 recording rotation configured in the Swing interface.

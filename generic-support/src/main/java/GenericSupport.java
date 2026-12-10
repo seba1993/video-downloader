@@ -40,6 +40,8 @@ public class GenericSupport extends FFMPEGSupport {
     private static final Pattern NEXT_DATA_PATTERN = Pattern.compile("<script id=\"__NEXT_DATA__\" type=\"application/json\">(?<json>.+)</script>", Pattern.MULTILINE | Pattern.CASE_INSENSITIVE);
     private static final Pattern JWPLAYER_FILE_PATTERN = Pattern.compile("file\\s*:\\s*[\"'](?<link>https?:[^\"']+\\.m3u8[^\"']*)[\"']", Pattern.MULTILINE | Pattern.CASE_INSENSITIVE);
     private static final Pattern STREAM_URL_PATTERN = Pattern.compile("streamURL\\s*=\\s*[\"'](?<link>https?:[^\"']+\\.m3u8[^\"']*)[\"']", Pattern.MULTILINE | Pattern.CASE_INSENSITIVE);
+    private static final Pattern LIVE_NEWS_JSON_URL_PATTERN = Pattern.compile(
+            "\"streamUrl\"\\s*:\\s*(?<json>\"(?:\\\\.|[^\"\\\\])*\")", Pattern.CASE_INSENSITIVE);
     private static final Pattern CLAPPR_SOURCE_PATTERN = Pattern.compile("source\\s*:\\s*[\"'](?<link>https?:[^\"']+\\.m3u8[^\"']*)[\"']", Pattern.MULTILINE | Pattern.CASE_INSENSITIVE);
     private static final Pattern HTML_SOURCE_PATTERN = Pattern.compile("<source[^>]+src=[\"'](?<link>https?:[^\"']+\\.m3u8[^\"']*)[\"']", Pattern.MULTILINE | Pattern.CASE_INSENSITIVE);
     private static final Pattern PLLRC_PATTERN = Pattern.compile("\"src\"\\s*:\\s*\"(?<src>[^\"]+)\"\\s*,\\s*\"quality\"\\s*:\\s*\"(?<quality>[^\"]*)\"\\s*,\\s*\"type\"\\s*:\\s*\"(?<type>[^\"]+)\"", Pattern.MULTILINE | Pattern.CASE_INSENSITIVE);
@@ -1375,11 +1377,17 @@ public class GenericSupport extends FFMPEGSupport {
     }
 
     private String fetchUrl(String url) throws MediaOfflineException {
+        return fetchUrl(url, java.util.Collections.emptyMap());
+    }
+
+    private String fetchUrl(String url, Map<String, String> headers) throws MediaOfflineException {
+        HttpURLConnection connection = null;
         try {
-            HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+            connection = HttpConnections.open(url);
             connection.setInstanceFollowRedirects(true);
             connection.setRequestMethod("GET");
             connection.setRequestProperty("User-Agent", USER_AGENT);
+            for (Map.Entry<String, String> header : headers.entrySet()) connection.setRequestProperty(header.getKey(), header.getValue());
 
             int status = connection.getResponseCode();
             if (!String.valueOf(status).startsWith("2")) {
@@ -1393,13 +1401,16 @@ public class GenericSupport extends FFMPEGSupport {
             throw ex;
         } catch (Exception ex) {
             throw new MediaOfflineException("request failed, may be the site is offline or you don't have internet connection " + url, ex);
+        } finally {
+            HttpConnections.close(connection);
         }
     }
 
     private String postJson(String url, String body, Map<String, String> headers) throws MediaOfflineException {
+        HttpURLConnection connection = null;
         try {
             byte[] data = body.getBytes(StandardCharsets.UTF_8);
-            HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+            connection = HttpConnections.open(url);
             connection.setInstanceFollowRedirects(true);
             connection.setRequestMethod("POST");
             connection.setDoOutput(true);
@@ -1407,9 +1418,9 @@ public class GenericSupport extends FFMPEGSupport {
             connection.setRequestProperty("Accept", "application/json");
             connection.setRequestProperty("User-Agent", USER_AGENT);
 
-            headers.forEach(connection::setRequestProperty);
+            for (Map.Entry<String, String> header : headers.entrySet()) connection.setRequestProperty(header.getKey(), header.getValue());
 
-            connection.getOutputStream().write(data);
+            try (java.io.OutputStream output = connection.getOutputStream()) { output.write(data); }
 
             int status = connection.getResponseCode();
             if (!String.valueOf(status).startsWith("2")) {
@@ -1421,6 +1432,8 @@ public class GenericSupport extends FFMPEGSupport {
             throw ex;
         } catch (Exception ex) {
             throw new MediaOfflineException("request failed, may be the site is offline or you don't have internet connection " + url, ex);
+        } finally {
+            HttpConnections.close(connection);
         }
     }
 
@@ -1445,15 +1458,16 @@ public class GenericSupport extends FFMPEGSupport {
         SSLContext sslContext = SSLContext.getInstance("TLS");
         sslContext.init(null, trustAll, new SecureRandom());
 
-        HttpsURLConnection connection = (HttpsURLConnection) new URL(url).openConnection();
+        HttpsURLConnection connection = (HttpsURLConnection) HttpConnections.open(url);
         connection.setSSLSocketFactory(sslContext.getSocketFactory());
         connection.setHostnameVerifier((HostnameVerifier) (hostname, session) -> true);
         return connection;
     }
 
     private String fetchUrlInsecure(String url) throws MediaOfflineException {
+        HttpURLConnection connection = null;
         try {
-            HttpURLConnection connection = openInsecureHttpsConnection(url);
+            connection = openInsecureHttpsConnection(url);
             connection.setInstanceFollowRedirects(true);
             connection.setRequestMethod("GET");
             connection.setRequestProperty("User-Agent", USER_AGENT);
@@ -1470,13 +1484,16 @@ public class GenericSupport extends FFMPEGSupport {
             throw ex;
         } catch (Exception ex) {
             throw new MediaOfflineException("request failed, may be the site is offline or you don't have internet connection " + url, ex);
+        } finally {
+            HttpConnections.close(connection);
         }
     }
 
     private String postJsonInsecure(String url, String body, Map<String, String> headers) throws MediaOfflineException {
+        HttpURLConnection connection = null;
         try {
             byte[] data = body.getBytes(StandardCharsets.UTF_8);
-            HttpURLConnection connection = openInsecureHttpsConnection(url);
+            connection = openInsecureHttpsConnection(url);
             connection.setInstanceFollowRedirects(true);
             connection.setRequestMethod("POST");
             connection.setDoOutput(true);
@@ -1484,8 +1501,8 @@ public class GenericSupport extends FFMPEGSupport {
             connection.setRequestProperty("Accept", "application/json");
             connection.setRequestProperty("User-Agent", USER_AGENT);
 
-            headers.forEach(connection::setRequestProperty);
-            connection.getOutputStream().write(data);
+            for (Map.Entry<String, String> header : headers.entrySet()) connection.setRequestProperty(header.getKey(), header.getValue());
+            try (java.io.OutputStream output = connection.getOutputStream()) { output.write(data); }
 
             int status = connection.getResponseCode();
             if (!String.valueOf(status).startsWith("2")) {
@@ -1497,6 +1514,8 @@ public class GenericSupport extends FFMPEGSupport {
             throw ex;
         } catch (Exception ex) {
             throw new MediaOfflineException("request failed, may be the site is offline or you don't have internet connection " + url, ex);
+        } finally {
+            HttpConnections.close(connection);
         }
     }
 
@@ -1988,34 +2007,43 @@ public class GenericSupport extends FFMPEGSupport {
 
     private String resolveNewsLive(String location) throws MediaOfflineException {
         String content = getContent(location);
+        Matcher matcher = LIVE_NEWS_JSON_URL_PATTERN.matcher(content);
+        if (matcher.find()) return parseLiveNewsUrl(matcher.group("json"));
         String normalizedContent = content.replace("\\/", "/");
-        Matcher matcher = JWPLAYER_FILE_PATTERN.matcher(normalizedContent);
+        matcher = JWPLAYER_FILE_PATTERN.matcher(normalizedContent);
 
         if (matcher.find()) {
-            return matcher.group("link");
+            return parseLiveNewsUrl("\"" + matcher.group("link") + "\"");
         }
 
         matcher = STREAM_URL_PATTERN.matcher(normalizedContent);
 
         if (matcher.find()) {
-            return matcher.group("link");
+            return parseLiveNewsUrl("\"" + matcher.group("link") + "\"");
         }
 
-        return resolveGeneric(location);
+        String fallback = resolveGeneric(location);
+        return fallback == null || fallback.isEmpty() ? fallback : parseLiveNewsUrl("\"" + fallback + "\"");
     }
 
     private String resolveLiveNewsNow(String location) throws MediaOfflineException {
-        String content = getContent(location).replace("\\/", "/");
-        Matcher matcher = STREAM_URL_PATTERN.matcher(content);
+        String content = getContent(location);
+        Matcher matcher = LIVE_NEWS_JSON_URL_PATTERN.matcher(content);
+        if (matcher.find()) {
+            return parseLiveNewsUrl(matcher.group("json"));
+        }
+
+        content = content.replace("\\/", "/");
+        matcher = STREAM_URL_PATTERN.matcher(content);
 
         if (matcher.find()) {
-            return matcher.group("link");
+            return parseLiveNewsUrl("\"" + matcher.group("link") + "\"");
         }
 
         matcher = JWPLAYER_FILE_PATTERN.matcher(content);
 
         if (matcher.find()) {
-            return matcher.group("link");
+            return parseLiveNewsUrl("\"" + matcher.group("link") + "\"");
         }
 
         matcher = LINK_PATTERN.matcher(content);
@@ -2024,11 +2052,28 @@ public class GenericSupport extends FFMPEGSupport {
             String link = matcher.group("link");
 
             if (link.toUpperCase().contains(".M3U8")) {
-                return link;
+                return parseLiveNewsUrl("\"" + link + "\"");
             }
         }
 
-        return resolveGeneric(location);
+        String fallback = resolveGeneric(location);
+        return fallback == null || fallback.isEmpty() ? fallback : parseLiveNewsUrl("\"" + fallback + "\"");
+    }
+
+    private String parseLiveNewsUrl(String jsonString) throws MediaOfflineException {
+        try {
+            // Decode JSON escapes, but preserve percent-encoding in the signed query.
+            String link = org.apache.commons.lang3.StringEscapeUtils.unescapeHtml4(
+                    JsonParser.parseString(jsonString).getAsString()).trim();
+            java.net.URI uri = new java.net.URI(link);
+            if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                    || uri.getHost() == null || !uri.getPath().toLowerCase().contains(".m3u8")) {
+                throw new IllegalArgumentException("Expected an HTTP HLS playlist");
+            }
+            return link;
+        } catch (Exception error) {
+            throw new MediaOfflineException("Invalid LiveNewsNow playlist address", error);
+        }
     }
 
     private String resolveUSNewsON(String location) throws MediaOfflineException {
@@ -2093,23 +2138,23 @@ public class GenericSupport extends FFMPEGSupport {
     }
 
     private String readConnectionContent(HttpURLConnection connection) throws Exception {
-        BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream()));
         StringBuilder builder = new StringBuilder();
         String line;
-
-        while ((line = reader.readLine()) != null) {
-            builder.append(line);
-            builder.append("\n");
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+            while ((line = reader.readLine()) != null) {
+                builder.append(line);
+                builder.append("\n");
+            }
         }
-
-        reader.close();
 
         return builder.toString();
     }
 
     private String resolveTheTVApp(String location) throws MediaOfflineException {
+        HttpURLConnection pageConnection = null;
+        HttpURLConnection tokenConnection = null;
         try {
-            HttpURLConnection pageConnection = (HttpURLConnection) new URL(location).openConnection();
+            pageConnection = HttpConnections.open(location);
             pageConnection.setRequestMethod("GET");
             pageConnection.setRequestProperty("Referer", location);
             pageConnection.setRequestProperty("Origin", "https://thetvapp.to");
@@ -2131,7 +2176,7 @@ public class GenericSupport extends FFMPEGSupport {
 
             String streamName = URLEncoder.encode(matcher.group("name"), "UTF-8");
             String tokenEndpoint = "https://thetvapp.to/token/" + streamName;
-            HttpURLConnection tokenConnection = (HttpURLConnection) new URL(tokenEndpoint).openConnection();
+            tokenConnection = HttpConnections.open(tokenEndpoint);
             tokenConnection.setRequestMethod("GET");
             tokenConnection.setRequestProperty("Referer", location);
             tokenConnection.setRequestProperty("Origin", "https://thetvapp.to");
@@ -2159,12 +2204,16 @@ public class GenericSupport extends FFMPEGSupport {
         } catch (Exception ex) {
             ex.printStackTrace();
             return "";
+        } finally {
+            HttpConnections.close(tokenConnection);
+            HttpConnections.close(pageConnection);
         }
     }
 
     private String resolveTVPass(String location) throws MediaOfflineException {
+        HttpURLConnection connection = null;
         try {
-            HttpURLConnection connection = (HttpURLConnection) new URL(location).openConnection();
+            connection = HttpConnections.open(location);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod("GET");
             connection.setRequestProperty("Referer", location);
@@ -2186,6 +2235,8 @@ public class GenericSupport extends FFMPEGSupport {
         } catch (Exception ex) {
             ex.printStackTrace();
             return "";
+        } finally {
+            HttpConnections.close(connection);
         }
     }
 
@@ -2321,6 +2372,16 @@ public class GenericSupport extends FFMPEGSupport {
 
     @Override
     public List<Media> getMedia(String location) throws MediaNotFoundException, MediaOfflineException {
+        if (location != null && location.contains("newslive.com/business/cnbc-live-free.html")) {
+            String playlist = resolveNewsLive(location);
+            // This endpoint accepts URLConnection/FFmpeg but rejects the Apache-client fetch.
+            String content = fetchUrl(playlist, getHeaders(location));
+            List<Media> medias = new GenericVideoResolver(getWrappedContext())
+                    .findMedia(location, playlist, content, this::buildMediaLink);
+            if (medias == null || medias.isEmpty()) throw new MediaNotFoundException("No CNBC media in NewsLive playlist");
+            return medias;
+        }
+
         if (location != null && location.contains("cbsnews.com/")) {
             String masterUrl = normalizeCBSMasterUrl(resolveContent(location));
 

@@ -33,6 +33,11 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
     });
 
     private final long tag;
+    private final StreamDiagnostics diagnostics;
+
+    public Map<String, Object> diagnosticsSnapshot() { return diagnostics.snapshot(); }
+    public String progressState() { return diagnostics.getState(); }
+    public void recordTaskFailure(Throwable error) { diagnostics.failed(error); }
 
     private volatile StreamConfiguration streamConfiguration;
     private volatile Task task;
@@ -40,11 +45,17 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
     private Task dailyRotationTask;
     private String dailyRotationSignature;
     private ScheduledFuture<?> dailyPauseFuture;
+    private volatile boolean cancelled;
 
     public ScheduleStreamTask(Context context, long tag) {
+        this(context, tag, new StreamDiagnostics());
+    }
+
+    ScheduleStreamTask(Context context, long tag, StreamDiagnostics diagnostics) {
         super(context);
 
         this.tag = tag;
+        this.diagnostics = diagnostics;
 
         refresh();
         scheduleDailyRotationIfNeeded();
@@ -94,6 +105,7 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
     }
 
     public synchronized void cancelTimers() {
+        cancelled = true;
         cancelDailyRotation();
         if (dailyPauseFuture != null) {
             dailyPauseFuture.cancel(false);
@@ -226,9 +238,20 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
     }
 
     private synchronized void generateTask() throws Exception {
+        try {
+            generateTaskInternal();
+        } catch (Exception ex) {
+            diagnostics.failed(ex);
+            throw ex;
+        } finally {
+            if (Boolean.TRUE.equals(diagnostics.snapshot().get("resolving"))) diagnostics.attemptFinished();
+        }
+    }
+
+    private void generateTaskInternal() throws Exception {
         refresh();
 
-        if (streamConfiguration == null || !streamConfiguration.isEnabled()) {
+        if (cancelled || streamConfiguration == null || !streamConfiguration.isEnabled()) {
             cancelTimers();
             return;
         }
@@ -240,20 +263,32 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
         }
 
         if (task != null) {
-            if (task.isFresh() || task.isRunning()) {
+            if (task.isRunning() && diagnostics.sample(task)) {
+                diagnostics.restartingStalledCapture();
+                error(ScheduleStreamTask.class, "capture stalled; restarting tag=" + tag);
+                getSystem().getManager(TaskManager.class).remove(tag);
+                task = null;
+                cancelDailyRotation();
+                // Resolve on the next source-worker cycle, not on a control worker.
+                return;
+            }
+            if (task != null && (task.isFresh() || task.isRunning())) {
                 scheduleDailyRotationIfNeeded();
                 return;
             }
+            if (task != null) diagnostics.failed("Capture process exited; resolving again");
         }
 
         String location = streamConfiguration.getUrl();
+        diagnostics.attemptStarted();
         Support support = getSystem().getManager(SupportManager.class).get(location);
-        List<Media> medias = getSystem().getManager(SupportManager.class).media(location);
+        if (support == null) throw new IllegalStateException("No support for this source");
+        List<Media> medias = getSystem().getManager(SupportManager.class).mediaOrThrow(location);
 
         // Resolution may block on a remote site. Re-read the configuration before
         // starting FFmpeg so a disable performed in the meantime takes effect.
         refresh();
-        if (streamConfiguration == null || !streamConfiguration.isEnabled()
+        if (cancelled || streamConfiguration == null || !streamConfiguration.isEnabled()
                 || StreamTime.isDailyPaused(streamConfiguration, Instant.now())
                 || !location.equals(streamConfiguration.getUrl())
                 || (task != null && (task.isFresh() || task.isRunning()))) {
@@ -269,7 +304,7 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
             destinationPath = buildPath(destinationPath, currentTime.format(DIRECTORY_FORMATTER), alias);
 
             File destinationFolderFile = new File(destinationPath);
-            if (!destinationFolderFile.exists()) destinationFolderFile.mkdirs();
+            java.nio.file.Files.createDirectories(destinationFolderFile.toPath());
 
             if (streamConfiguration.getConcatenationPath() != null && !streamConfiguration.getConcatenationPath().isEmpty()) {
                 File concatenationFolderFile = new File(streamConfiguration.getDestinationPath());
@@ -300,7 +335,7 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
             Task generatedTask = support.generateTask(location, selectedMedia, taskParameters);
 
             refresh();
-            if (streamConfiguration == null || !streamConfiguration.isEnabled()
+            if (cancelled || streamConfiguration == null || !streamConfiguration.isEnabled()
                     || StreamTime.isDailyPaused(streamConfiguration, Instant.now())
                     || !location.equals(streamConfiguration.getUrl())
                     || (task != null && (task.isFresh() || task.isRunning()))) {
@@ -310,7 +345,15 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
 
             task = generatedTask;
             getSystem().getManager(TaskManager.class).add(tag, task);
+            if (!task.isRunning()) {
+                if (!"error".equals(diagnostics.getState())) diagnostics.failed("Capture process failed to start; check task error log");
+            } else {
+                diagnostics.captureStarted(task);
+                diagnostics.sample(task);
+            }
             scheduleDailyRotationIfNeeded();
+        } else {
+            diagnostics.failed("Source resolution returned no live media variants");
         }
     }
 

@@ -2,6 +2,8 @@ package com.github.luischavez.videodownloader.app.remote;
 
 import com.github.luischavez.videodownloader.app.AppContext;
 import com.github.luischavez.videodownloader.app.configuration.StreamConfiguration;
+import com.github.luischavez.videodownloader.app.task.ScheduleStreamTask;
+import com.github.luischavez.videodownloader.schedule.ScheduleManager;
 import com.github.luischavez.videodownloader.configuration.ConfigurationManager;
 import com.github.luischavez.videodownloader.configuration.validation.ValidationResult;
 import com.github.luischavez.videodownloader.configuration.validation.ValidationResults;
@@ -191,6 +193,10 @@ public final class RemoteApiServer {
         response.put("dailyResumeAt", configuration.getDailyResumeAt().toString());
         response.put("scheduleWhenAvailable", configuration.isScheduleWhenAvailable());
         response.put("status", taskStatus(configuration, task));
+        ScheduleManager.ScheduleEntry scheduleEntry = context.getSystem().getManager(ScheduleManager.class).get(configuration.uid());
+        if (scheduleEntry != null && scheduleEntry.getTask() instanceof ScheduleStreamTask) {
+            response.putAll(((ScheduleStreamTask) scheduleEntry.getTask()).diagnosticsSnapshot());
+        }
         response.put("pid", task != null && task.isRunning() ? task.pid() : null);
         response.put("details", task != null ? task.details() : null);
 
@@ -210,10 +216,22 @@ public final class RemoteApiServer {
             return "disabled";
         }
         if (task != null && task.isRunning()) {
+            ScheduleManager.ScheduleEntry entry = context.getSystem().getManager(ScheduleManager.class).get(configuration.uid());
+            if (entry != null && entry.getTask() instanceof ScheduleStreamTask) {
+                String progress = ((ScheduleStreamTask) entry.getTask()).progressState();
+                if ("starting".equals(progress) || "stalled".equals(progress)) return progress;
+            }
             return "recording";
         }
         if (com.github.luischavez.videodownloader.app.task.StreamTime.isDailyPaused(configuration, Instant.now())) {
             return "paused";
+        }
+        ScheduleManager.ScheduleEntry entry = context.getSystem().getManager(ScheduleManager.class).get(configuration.uid());
+        if (entry != null && entry.getTask() instanceof ScheduleStreamTask) {
+            Map<String, Object> diagnostics = ((ScheduleStreamTask) entry.getTask()).diagnosticsSnapshot();
+            if (Boolean.TRUE.equals(diagnostics.get("resolving"))) return "resolving";
+            if ("error".equals(diagnostics.get("progressState"))) return "error";
+            if ("stalled".equals(diagnostics.get("progressState"))) return "stalled";
         }
         return "waiting";
     }

@@ -26,6 +26,9 @@ public final class MailSender {
         prop.put("mail.smtp.port", "587");
         prop.put("mail.smtp.auth", "true");
         prop.put("mail.smtp.starttls.enable", "true");
+        prop.put("mail.smtp.connectiontimeout", "10000");
+        prop.put("mail.smtp.timeout", "15000");
+        prop.put("mail.smtp.writetimeout", "15000");
 
         Session session = Session.getInstance(prop,
                 new javax.mail.Authenticator() {

@@ -2,6 +2,7 @@ package com.github.luischavez.videodownloader.app.gui.model;
 
 import com.github.luischavez.videodownloader.app.AppContext;
 import com.github.luischavez.videodownloader.app.configuration.StreamConfiguration;
+import com.github.luischavez.videodownloader.app.task.ScheduleStreamTask;
 import com.github.luischavez.videodownloader.configuration.ConfigurationManager;
 import com.github.luischavez.videodownloader.schedule.NeverSchedule;
 import com.github.luischavez.videodownloader.schedule.Schedule;
@@ -14,6 +15,7 @@ import javax.swing.table.AbstractTableModel;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 public class StreamTableModel extends AbstractTableModel {
@@ -80,11 +82,33 @@ public class StreamTableModel extends AbstractTableModel {
 
     protected String buildStatusString(StreamConfiguration streamConfiguration, ScheduleManager.ScheduleEntry scheduleEntry, Task task) {
         if (!streamConfiguration.isEnabled()) return "disabled";
-        if (task != null && task.isRunning()) return String.format("downloading (%s)", task.details());
+        ScheduleStreamTask streamTask = scheduleEntry != null && scheduleEntry.getTask() instanceof ScheduleStreamTask
+                ? (ScheduleStreamTask) scheduleEntry.getTask() : null;
+        if (task != null && task.isRunning()) {
+            String progress = streamTask == null ? "recording" : streamTask.progressState();
+            if ("starting".equals(progress) || "stalled".equals(progress)) return progress;
+            return String.format("downloading (%s)", task.details());
+        }
+
+        if (streamTask != null) {
+            Map<String, Object> diagnostics = streamTask.diagnosticsSnapshot();
+            if (Boolean.TRUE.equals(diagnostics.get("resolving"))) return "resolving";
+            if ("error".equals(diagnostics.get("progressState"))) return "error (see details)";
+            if ("stalled".equals(diagnostics.get("progressState"))) return "stalled";
+        }
 
         if (streamConfiguration.getSchedules().isEmpty() && !streamConfiguration.isScheduleWhenAvailable()) return "not scheduled";
 
         return "waiting";
+    }
+
+    public String diagnosticsToolTip(int row) {
+        StreamConfiguration configuration = getConfigurationAt(row);
+        ScheduleManager.ScheduleEntry entry = AppContext.instance().getSystem().getManager(ScheduleManager.class).get(configuration.uid());
+        if (entry == null || !(entry.getTask() instanceof ScheduleStreamTask)) return null;
+        Map<String, Object> d = ((ScheduleStreamTask) entry.getTask()).diagnosticsSnapshot();
+        return "Last attempt: " + d.get("lastAttemptAt") + " | Last progress: " + d.get("lastProgressAt")
+                + " | Last error: " + d.get("lastErrorAt") + " " + d.get("lastError");
     }
 
     protected String buildTimeLeft(long seconds, boolean start) {

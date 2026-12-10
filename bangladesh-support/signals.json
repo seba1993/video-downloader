@@ -1,0 +1,22 @@
+[
+  {"alias":"SomoyTV","type":"Video","quality":360,"url":"https://www.youtube.com/channel/UCxHoBXkY88Tb8z1Ssj6CWsQ/streams"},
+  {"alias":"JamunaTV","type":"Video","quality":360,"url":"https://www.youtube.com/channel/UCN6sm8iHiPd0cnoUardDAnw/streams"},
+  {"alias":"Channel24BD","type":"Video","quality":360,"url":"https://www.youtube.com/channel/UCHLqIOMPk20w-6cFgkA90jw/streams"},
+  {"alias":"EkattorTV","type":"Video","quality":360,"url":"https://www.youtube.com/channel/UCtqvtAVmad5zywaziN6CbfA/streams"},
+  {"alias":"IndependentTVBD","type":"Video","quality":360,"url":"https://www.youtube.com/channel/UCATUkaOHwO9EP_W87zCiPbA/streams"},
+  {"alias":"DBCNews","type":"Video","quality":360,"url":"https://www.youtube.com/channel/UCUvXoiDEKI8VZJrr58g4VAw/streams"},
+  {"alias":"EkhonTV","type":"Video","quality":360,"url":"https://www.youtube.com/channel/UCWVqdPTigfQ-cSNwG7O9MeA/streams"},
+  {"alias":"News24BD","type":"Video","quality":360,"url":"https://www.youtube.com/channel/UCb2O5Uo4a26CdTE7_2QA-jA/streams"},
+  {"alias":"ATNNews","type":"Video","quality":360,"url":"https://www.youtube.com/channel/UC9Rgo0CrNyd7OWliLekqqGA/streams"},
+  {"alias":"NTVBangladesh","type":"Video","quality":360,"url":"https://www.youtube.com/channel/UCUDQdVsKssximyFwg4IxnOQ/streams"},
+  {"alias":"BoishakhiTV","type":"Video","quality":360,"url":"https://boishakhionline.com/boishakhitv_web_player.html"},
+  {"alias":"SATV","type":"Video","quality":360,"url":"https://www.satv.tv/live/"},
+  {"alias":"StarNewsBD","type":"Video","quality":360,"url":"https://www.youtube.com/channel/UC2HXZuHFLddZib4gDl1m6cA/streams"},
+  {"alias":"ChannelOneNewsBD","type":"Video","quality":360,"url":"https://www.youtube.com/channel/UCrbWzP4kllmFMr_uWphAbXg/streams"},
+  {"alias":"RadioTodayBD","url":"https://radiotodaybd.fm/"},
+  {"alias":"JagoFM","url":"http://jago.fm/"},
+  {"alias":"DhakaFM","url":"https://www.dhakafm904.com/"},
+  {"alias":"RadioEkattor","url":"https://ekattorfm.com/"},
+  {"alias":"RadioFoorti","url":"https://www.radiofoorti.fm/"},
+  {"alias":"RadioDinRaat","url":"https://radiodinraat.fm/"}
+]

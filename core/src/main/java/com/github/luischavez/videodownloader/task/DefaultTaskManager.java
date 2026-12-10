@@ -19,6 +19,7 @@ public class DefaultTaskManager extends BaseTaskManager {
         final ArrayList<Task> killed = new ArrayList<>();
 
         for (Task task : tasks.values()) {
+            if (startingTasks.contains(task)) continue;
             if (!task.isRunning()) {
                 if (!task.isFresh()) {
                     killed.add(task);
@@ -34,12 +35,9 @@ public class DefaultTaskManager extends BaseTaskManager {
         }
 
         if (!killed.isEmpty()) {
-            List<Long> tags = tasks.entrySet().stream()
-                    .filter(longTaskEntry -> killed.contains(longTaskEntry.getValue()))
-                    .map(longTaskEntry -> longTaskEntry.getKey())
-                    .collect(Collectors.toList());
-
-            tags.stream().forEach(tasks::remove);
+            tasks.forEach((tag, task) -> {
+                if (killed.contains(task)) tasks.remove(tag, task);
+            });
         }
 
         return true;

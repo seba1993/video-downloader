@@ -23,27 +23,28 @@ public class RunningPids implements Serializable {
         pids = new ArrayList<>();
     }
 
-    public List<Long> pids() {
-        return pids;
+    public synchronized List<Long> pids() {
+        return new ArrayList<>(pids);
     }
 
-    public void add(long pid) {
+    public synchronized void add(long pid) {
+        if (pid <= 0 || pids.contains(pid)) return;
         pids.add(pid);
         store();
     }
 
-    public void remove(long pid) {
+    public synchronized void remove(long pid) {
         pids.remove(pid);
         PlatformUtils.kill(pid);
         store();
     }
 
-    public void clear() {
+    public synchronized void clear() {
         pids.clear();
         store();
     }
 
-    public void store() {
+    public synchronized void store() {
         String userDir = BaseContext.resolveWorkingDir();
         String fileName = "running_pids.obj";
 
@@ -61,7 +62,7 @@ public class RunningPids implements Serializable {
         }
     }
 
-    public void read() {
+    public synchronized void read() {
         String userDir = BaseContext.resolveWorkingDir();
         String fileName = "running_pids.obj";
 
@@ -75,7 +76,7 @@ public class RunningPids implements Serializable {
         }
     }
 
-    public static RunningPids load() {
+    public static synchronized RunningPids load() {
         if (INSTANCE == null) {
             INSTANCE = new RunningPids();
         }

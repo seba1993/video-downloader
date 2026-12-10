@@ -1,0 +1,44 @@
+logLevel: info
+logDestinations: [stdout]
+api: false
+metrics: false
+pprof: false
+playback: false
+rtsp: true
+rtspAddress: 127.0.0.1:18554
+rtspTransports: [tcp]
+rtmp: false
+hls: true
+hlsAddress: 127.0.0.1:18888
+hlsVariant: fmp4
+hlsAlwaysRemux: true
+hlsSegmentCount: 7
+hlsSegmentDuration: 2s
+hlsSegmentMaxSize: 4M
+hlsAllowOrigins: []
+webrtc: false
+srt: false
+moq: false
+authMethod: internal
+authInternalUsers:
+  - user: viewer
+    pass: "__VIEWER_PASSWORD__"
+    permissions:
+      - action: read
+        path: CNN2
+      - action: read
+        path: AlIman
+  - user: any
+    ips: [127.0.0.1]
+    permissions:
+      - action: publish
+        path: CNN2
+      - action: publish
+        path: AlIman
+paths:
+  CNN2:
+    source: publisher
+    maxReaders: 3
+  AlIman:
+    source: publisher
+    maxReaders: 3

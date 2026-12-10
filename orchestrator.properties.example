@@ -1,0 +1,7 @@
+enabled=false
+allowPlanExecution=false
+endpoint=http://127.0.0.1:8790
+credentialFile=config/orchestrator-api.private.json
+instanceId=downloader-main
+hostId=PC1
+spoolDirectory=orchestrator-outbox

@@ -45,7 +45,8 @@ public class DailyPauseScheduleTest {
         managers.put(ScheduleManager.class, proxy(ScheduleManager.class, (p, m, a) -> entry[0]));
         managers.put(SupportManager.class, proxy(SupportManager.class, (p, m, a) -> {
             sourceCalls.incrementAndGet();
-            return m.getName().equals("media") ? Collections.emptyList() : null;
+            return m.getName().equals("mediaOrThrow") ? Collections.emptyList()
+                    : proxy(com.github.luischavez.videodownloader.support.Support.class, (sp, sm, sa) -> null);
         }));
         com.github.luischavez.videodownloader.system.System system = proxy(
                 com.github.luischavez.videodownloader.system.System.class,

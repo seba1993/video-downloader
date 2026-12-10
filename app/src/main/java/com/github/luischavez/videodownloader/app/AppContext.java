@@ -44,14 +44,14 @@ public class AppContext extends BaseContext implements ManagerListener,
 
     private static AppContext CONTEXT_INSTANCE = null;
 
-    private GuiLogger guiLogger;
+    private volatile GuiLogger guiLogger;
 
     private final Map<String, Long> lastMediaMailTimestamps;
 
     private AppContext(System system) {
         super(system);
 
-        lastMediaMailTimestamps = new HashMap<>();
+        lastMediaMailTimestamps = new java.util.concurrent.ConcurrentHashMap<>();
     }
 
     public void setGuiLogger(GuiLogger guiLogger) {
@@ -120,7 +120,8 @@ public class AppContext extends BaseContext implements ManagerListener,
 
     @Override
     public void log(Class<?> caller, String level, String message, Throwable cause) {
-        if (guiLogger != null) guiLogger.log(message);
+        GuiLogger currentLogger = guiLogger;
+        if (currentLogger != null) javax.swing.SwingUtilities.invokeLater(() -> currentLogger.log(message));
 
         if (cause != null) {
             LOGGER.error(message, cause);
@@ -299,6 +300,13 @@ public class AppContext extends BaseContext implements ManagerListener,
 
     @Override
     public void onTaskException(Task task, Throwable throwable) {
+        for (StreamConfiguration config : getSystem().getManager(ConfigurationManager.class).list(StreamConfiguration.class)) {
+            if (getSystem().getManager(TaskManager.class).get(config.uid()) != task) continue;
+            ScheduleManager.ScheduleEntry entry = getSystem().getManager(ScheduleManager.class).get(config.uid());
+            if (entry != null && entry.getTask() instanceof ScheduleStreamTask) {
+                ((ScheduleStreamTask) entry.getTask()).recordTaskFailure(throwable);
+            }
+        }
         error(AppContext.class, String.format("task exception %s %s", task.getClass(), throwable.getMessage()), throwable);
     }
 

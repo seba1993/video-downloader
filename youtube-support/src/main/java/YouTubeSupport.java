@@ -8,9 +8,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.InputStreamReader;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,7 +21,7 @@ import java.util.stream.Collectors;
 
 public class YouTubeSupport extends FFMPEGSupport {
 
-    private static final long YT_DLP_TIMEOUT_SECONDS = 10L;
+    private static final long YT_DLP_TIMEOUT_SECONDS = 30L;
 
     private static final Pattern YOUTUBE_VIDEO_ID_PATTERN = Pattern.compile("\\\"videoId\\\":\\\"(?<id>.[^\\\"]+)");
     private static final Pattern YOUTUBE_EMBED_PATTERN = Pattern.compile("https?://www\\.youtube\\.com/embed/(?<id>[A-Za-z0-9_-]{6,})", Pattern.CASE_INSENSITIVE);
@@ -75,46 +73,10 @@ public class YouTubeSupport extends FFMPEGSupport {
 
         command.addAll(Arrays.asList(arguments));
 
-        ProcessBuilder processBuilder = new ProcessBuilder(command);
-        processBuilder.directory(youtubeDirectory);
-        processBuilder.redirectErrorStream(true);
-
-        Process process = processBuilder.start();
-        StringBuffer output = new StringBuffer();
-
-        Thread outputReader = new Thread(() -> {
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-                String line;
-
-                while ((line = reader.readLine()) != null) {
-                    output.append(line).append('\n');
-                }
-            } catch (Exception ex) {
-                output.append("ERROR: failed to read yt-dlp output: ")
-                        .append(ex.getMessage())
-                        .append('\n');
-            }
-        }, "YouTubeSupport-yt-dlp-output");
-        outputReader.setDaemon(true);
-        outputReader.start();
-
-        boolean finished = process.waitFor(YT_DLP_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-
-        if (!finished) {
-            process.descendants().forEach(ProcessHandle::destroyForcibly);
-            process.destroyForcibly();
-            process.waitFor(5, TimeUnit.SECONDS);
-            output.append("ERROR: yt-dlp timed out after ")
-                    .append(YT_DLP_TIMEOUT_SECONDS)
-                    .append(" seconds\n");
-        }
-
-        outputReader.join(5_000L);
-        if (outputReader.isAlive()) {
-            outputReader.interrupt();
-        }
-
-        return new YtDlpResult(finished ? process.exitValue() : -1, output.toString());
+        YtDlpProcessRunner.Result result = YtDlpProcessRunner.run(
+                command, youtubeDirectory, YT_DLP_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        if (!result.cleanupWarning.isEmpty()) error(YouTubeSupport.class, result.cleanupWarning);
+        return new YtDlpResult(result.exitCode, result.output);
     }
 
     private String extractFirstVideoId(String output) {
@@ -133,6 +95,22 @@ public class YouTubeSupport extends FFMPEGSupport {
         }
 
         return null;
+    }
+
+    private String describeFailure(YtDlpResult result) {
+        if (result.exitCode == -1) {
+            return "resolution timed out after " + YT_DLP_TIMEOUT_SECONDS + " seconds";
+        }
+        // Only log diagnostic lines, never the JSON containing signed media URLs.
+        String diagnostic = Arrays.stream(result.output.split("\\R"))
+                .map(String::trim)
+                .filter(line -> line.startsWith("ERROR:") || line.startsWith("WARNING:"))
+                .reduce((first, second) -> second)
+                .orElse(result.output.trim().isEmpty() ? "empty output" : "no live video ID returned");
+        diagnostic = diagnostic.replaceAll("https?://\\S+", "[URL]")
+                .replaceAll("[\\p{Cntrl}]", " ");
+        if (diagnostic.length() > 600) diagnostic = diagnostic.substring(0, 600);
+        return "exit=" + result.exitCode + ": " + diagnostic;
     }
 
     private String resolveLocation(String location) {
@@ -196,6 +174,8 @@ public class YouTubeSupport extends FFMPEGSupport {
             if (videoId != null) {
                 return String.format(YOUTUBE_LINK, videoId);
             }
+            error(YouTubeSupport.class, "YouTube channel resolution failed for " + location
+                    + ": " + describeFailure(result));
         } catch (Exception ex) {
             ex.printStackTrace();
         }
@@ -282,7 +262,8 @@ public class YouTubeSupport extends FFMPEGSupport {
             YtDlpResult result = runYtDlp(youtubeDirectory, executableFile, true, arguments);
 
             if (result.exitCode != 0 || result.output.length() == 0) {
-                throw new MediaOfflineException(String.format("yt-dlp failed for location %s", location));
+                throw new MediaOfflineException(String.format("yt-dlp failed for location %s: %s",
+                        location, describeFailure(result)));
             }
 
             JsonObject json = JsonParser.parseString(result.output).getAsJsonObject();

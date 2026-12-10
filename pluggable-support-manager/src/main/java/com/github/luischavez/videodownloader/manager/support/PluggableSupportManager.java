@@ -130,8 +130,15 @@ public class PluggableSupportManager extends BaseSupportManager {
         classLoader = new JarClassLoader();
         clear();
 
-        for (String jarFilePath : jarFileMap.keySet()) {
-            classLoader.add(new FileInputStream(jarFilePath));
+        List<String> paths = new ArrayList<>(jarFileMap.keySet());
+        Collections.sort(paths);
+        // Register dependencies from every JAR before defining any support class.
+        for (String jarFilePath : paths) {
+            try (FileInputStream input = new FileInputStream(jarFilePath)) {
+                classLoader.add(input);
+            }
+        }
+        for (String jarFilePath : paths) {
             loadSupport(jarFilePath);
         }
 

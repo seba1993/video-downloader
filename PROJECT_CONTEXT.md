@@ -310,6 +310,47 @@ Remote:
 
 ## Ultimos Cambios Relevantes
 
+- `2026-11-01 CNNLive/CNBC2`: LiveNewsNow se resuelve desde `streamUrl` JSON
+  cuando existe, decodificando escapes como `\u0026` sin alterar el percent-
+  encoding de la firma. Se conservan los extractores anteriores. CNBC de
+  `newslive.com/business/cnbc-live-free.html` lee el playlist con URLConnection
+  y headers consistentes con FFmpeg, en lugar del fetch Apache que devolvia 403.
+  Pruebas reales: ambos generaron Opus valido de 12 segundos; esto no certifica
+  continuidad de varias horas. Cambio limitado a GenericSupport.jar.
+
+- `2026-11-01 Recording reliability`: consultas HTTP acotadas (10 s conexion,
+  15 s lectura), cierre de respuestas/conexiones, fuentes independientes con
+  exclusion por UID y controles separados. Las capturas FFmpeg sin crecimiento
+  de alguna salida durante 180 s se detienen para reintentar solo esa senal;
+  los archivos se conservan. API/panel/GUI distinguen inicio, resolucion, error
+  y falta de progreso, con ultimo intento/error. Ver `RECORDING_RELIABILITY.md`
+  y `tools/build-recording-reliability.ps1`. Requiere actualizar juntos
+  Downloader.jar y GenericSupport.jar; preparar artefactos no significa que
+  esten instalados en la portable abierta.
+
+- `2026-10-19 Temporales yt-dlp`: cada invocacion usa su propio directorio
+  `youtube/.yt-dlp-temp/run-*`. Al vencer los 30 segundos se detienen primero
+  los workers y se da tiempo al lanzador PyInstaller para limpiar, antes de
+  forzar su cierre. Solo se borra el directorio propio tras terminar los
+  procesos. `YtDlpProcessRunner` y sus clases internas deben incluirse al
+  actualizar `YouTubeSupport.jar`. Ver `youtube-support/README.md` para
+  pruebas y `tools/cleanup_ytdlp_temp.ps1` para auditar/limpiar restos antiguos
+  identificados positivamente, con el downloader cerrado.
+
+- `2026-10-16 YouTube timeout`: limite de resolucion ampliado de 10 a 30
+  segundos, no una espera fija ni un cooldown. TN y LN tardaron 14-16 segundos
+  en resolver correctamente con cookies, Node y mweb. Los fallos ahora indican
+  timeout o codigo de salida y diagnostico acotado, sin registrar JSON ni URLs
+  de medios firmadas. Las cookies de Firefox siguen siendo obligatorias.
+
+- `2026-10-12 Radios directas`: nuevos `LaRedSupport.jar` (lared.am) y
+  `RadioConVosSupport.jar` (radioconvos.com.ar/streaming). Mitre acepta el
+  player `/player/mitre-am790/` como audio StreamTheWorld, conservando el
+  extractor anterior para otras URLs. Las fuentes directas admiten MP3 y Opus,
+  no video. El enlace YouTube `4ZWFeE4CVL4` es Radio Rivadavia en vivo y usa
+  el soporte YouTube existente, siempre con cookies. No se reemplazan ni se
+  duplican automaticamente las configuraciones operativas de esas radios.
+
 - `2026-10-11 Pausa diaria por senal`: selector `Continuous`, `Split Daily`
   y `Daily Pause` en la GUI. La pausa usa `dailyPause`, `dailyPauseAt` y
   `dailyResumeAt` en la zona IANA de la senal. Las configuraciones antiguas
@@ -382,3 +423,20 @@ La documentacion operativa esta en `REMOTE_API.md`.
 - Si el cambio es en un plugin, preferir actualizar solo el plugin JAR. Si el
   cambio es en `app`, actualizar `Downloader.jar`.
 - Reiniciar la app despues de cambiar JARs en `nuevabranch`.
+
+## Bangladesh (2026-11-09)
+
+- Nuevo modulo aislado `bangladesh-support`: ocho paginas web oficiales (seis
+  radios, Boishakhi y SA TV); las otras doce fuentes usan YouTubeSupport existente.
+- Manifest de las veinte entradas: `bangladesh-support/signals.json`. Ver
+  `bangladesh-support/README.md` para limites, pruebas y reconstruccion del JAR.
+- Configuracion actual: 14 TV en Video, preferencia 360p cuando exista; seis
+  radios en Audio Opus. Destino `D:\Servidor\Signals\Bangladesh`, zona
+  `Asia/Dhaka`, corte diario a `00:00`.
+- SA TV necesita renovar su URL firmada y leer nombres de funciones aleatorios
+  del reproductor publico. No guardar esa URL temporal como configuracion.
+- Pruebas y descubrimiento: `output/bangladesh-20261109`; muestras reales en
+  `D:\Servidor\Signals\Bangladesh\_pruebas`. Habilitada no equivale a grabando:
+  algunas rutas YouTube pueden fallar temporalmente; comprobar progreso real.
+- `tools/ImportBangladeshSignals.java` importa con la app cerrada, valida usando
+  ConfigurationManager y agrega archivos nuevos sin reescribir los anteriores.

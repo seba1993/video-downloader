@@ -12,6 +12,14 @@ public interface SupportManager extends Manager {
     Support get(String location);
 
     default List<Media> media(String location) {
+        try {
+            return mediaOrThrow(location);
+        } catch (MediaOfflineException | MediaNotFoundException ex) {
+            return Collections.emptyList();
+        }
+    }
+
+    default List<Media> mediaOrThrow(String location) throws MediaOfflineException, MediaNotFoundException {
         Support support = get(location);
 
         if (support == null) {
@@ -31,11 +39,11 @@ public interface SupportManager extends Manager {
         } catch (MediaOfflineException ex) {
             getListeners(SupportListener.class).stream()
                     .forEach(supportListener -> supportListener.onMediaOffline(location, ex));
+            throw ex;
         } catch (MediaNotFoundException ex) {
             getListeners(SupportListener.class).stream()
                     .forEach(supportListener -> supportListener.onMediaNotFound(location));
+            throw ex;
         }
-
-        return Collections.emptyList();
     }
 }

@@ -35,7 +35,15 @@ public class ContentPanel extends JPanel {
 		deleteDisabled = new JButton();
 		hSpacer1 = new JPanel(null);
 		streamScrollPane = new JScrollPane();
-		streamTable = new JTable();
+		streamTable = new JTable() {
+			@Override
+			public String getToolTipText(java.awt.event.MouseEvent event) {
+				int row = rowAtPoint(event.getPoint());
+				if (row < 0 || !(getModel() instanceof com.github.luischavez.videodownloader.app.gui.model.StreamTableModel)) return null;
+				return ((com.github.luischavez.videodownloader.app.gui.model.StreamTableModel) getModel())
+						.diagnosticsToolTip(convertRowIndexToModel(row));
+			}
+		};
 		hSpacer2 = new JPanel(null);
 
 		//======== this ========

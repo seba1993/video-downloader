@@ -7,6 +7,7 @@ import com.github.luischavez.videodownloader.app.manager.GuiRepaintManager;
 import com.github.luischavez.videodownloader.app.manager.MonitorManager;
 import com.github.luischavez.videodownloader.app.manager.YouTubeManager;
 import com.github.luischavez.videodownloader.app.remote.RemoteApiServer;
+import com.github.luischavez.videodownloader.app.orchestrator.OrchestratorBridge;
 import com.github.luischavez.videodownloader.app.task.RunningPids;
 import com.github.luischavez.videodownloader.configuration.ConfigurationManager;
 import com.github.luischavez.videodownloader.manager.BaseManager;
@@ -62,6 +63,10 @@ public class Downloader {
         streamConfigurations.stream().forEach(context::updateSchedules);
 
         remoteApiServer = RemoteApiServer.startIfConfigured(context);
+        OrchestratorBridge orchestration = OrchestratorBridge.startIfConfigured(context);
+        if (orchestration != null) {
+            Runtime.getRuntime().addShutdownHook(new Thread(orchestration::close, "OrchestratorShutdown"));
+        }
         if (remoteApiServer != null) {
             Runtime.getRuntime().addShutdownHook(new Thread(remoteApiServer::stop, "RemoteApiShutdown"));
         }

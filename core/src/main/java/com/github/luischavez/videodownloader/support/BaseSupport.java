@@ -5,6 +5,8 @@ import com.github.luischavez.videodownloader.ContextWrapper;
 import org.apache.http.HttpHost;
 import org.apache.http.HttpResponse;
 import org.apache.http.client.HttpClient;
+import org.apache.http.client.config.RequestConfig;
+import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpUriRequest;
 import org.apache.http.client.protocol.HttpClientContext;
@@ -57,7 +59,12 @@ public abstract class BaseSupport extends ContextWrapper implements Support, Med
     }
 
     protected HttpClient buildHttpClient() {
-        return HttpClientBuilder.create().build();
+        RequestConfig config = RequestConfig.custom()
+                .setConnectTimeout(HttpConnections.connectTimeoutMillis())
+                .setSocketTimeout(HttpConnections.readTimeoutMillis())
+                .setConnectionRequestTimeout(HttpConnections.connectTimeoutMillis()).build();
+        return HttpClientBuilder.create().setDefaultRequestConfig(config)
+                .setConnectionReuseStrategy((response, context) -> false).build();
     }
 
     protected HttpGet buildGet(String location) {
@@ -68,17 +75,20 @@ public abstract class BaseSupport extends ContextWrapper implements Support, Med
     }
 
     protected ContentResponse getContentResponse(String url, Map<String, String> headers) throws MediaOfflineException {
+        HttpGet httpGet = null;
+        HttpResponse httpResponse = null;
         try {
-            HttpGet httpGet = buildGet(url);
+            httpGet = buildGet(url);
             Map<String, String> mergedHeaders = LocationRequestUtils.mergeHeaders(headers, LocationRequestUtils.extractHeaders(url));
 
             if (mergedHeaders != null) {
-                mergedHeaders.entrySet().stream()
-                        .forEach(entry -> httpGet.addHeader(entry.getKey(), entry.getValue()));
+                for (Map.Entry<String, String> entry : mergedHeaders.entrySet()) {
+                    httpGet.addHeader(entry.getKey(), entry.getValue());
+                }
             }
 
             HttpClientContext context = HttpClientContext.create();
-            HttpResponse httpResponse = httpClient.execute(httpGet, context);
+            httpResponse = httpClient.execute(httpGet, context);
             int statusCode = httpResponse.getStatusLine().getStatusCode();
 
             if (!String.valueOf(statusCode).startsWith("2")) {
@@ -90,7 +100,13 @@ public abstract class BaseSupport extends ContextWrapper implements Support, Med
 
             return new ContentResponse(url, responseUrl, content);
         } catch (Exception ex) {
+            if (httpGet != null) httpGet.abort();
             throw new MediaOfflineException("request failed, may be the site is offline or you don't have internet connection " + url, ex);
+        } finally {
+            if (httpResponse instanceof CloseableHttpResponse) {
+                try { ((CloseableHttpResponse) httpResponse).close(); } catch (java.io.IOException ignored) { }
+            }
+            if (httpGet != null) httpGet.releaseConnection();
         }
     }
 

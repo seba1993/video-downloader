@@ -31,8 +31,10 @@
     .dot { width:8px; height:8px; border-radius:50%; background:var(--amber); }
     .recording .dot { background:var(--green); }
     .disabled .dot { background:#69737d; }
+    .stalled .dot, .error .dot { background:var(--red); }
+    td .diagnostic { display:block; max-width:320px; white-space:normal; overflow-wrap:anywhere; color:var(--muted); margin-top:4px; }
     .actions { display:flex; gap:6px; }
-    .error { margin:10px 0; padding:10px; color:#ffd9d8; background:#3a2020; border:1px solid #6e3938; border-radius:5px; }
+    div.error { margin:10px 0; padding:10px; color:#ffd9d8; background:#3a2020; border:1px solid #6e3938; border-radius:5px; }
     .hidden { display:none !important; }
     @media (max-width:700px) { header { padding:12px; } main { padding:10px; } .hide-mobile { display:none; } th,td { padding:9px 8px; } .actions { flex-direction:column; } }
   </style>
@@ -90,7 +92,10 @@
       $('streams').innerHTML = rows.map(s => `
         <tr>
           <td><strong>${escapeHtml(s.alias)}</strong><br><small>${escapeHtml(s.quality)}p</small></td>
-          <td><span class="status ${escapeHtml(s.status)}"><span class="dot"></span>${escapeHtml(s.status)}</span></td>
+          <td><span class="status ${escapeHtml(s.status)}"><span class="dot"></span>${escapeHtml(s.status)}</span>
+            <small class="diagnostic">${s.lastAttemptAt ? `Intento: ${escapeHtml(new Date(s.lastAttemptAt).toLocaleString())}` : ''}</small>
+            <small class="diagnostic">${s.lastProgressAt ? `Progreso: ${escapeHtml(new Date(s.lastProgressAt).toLocaleString())}` : ''}</small>
+            <small class="diagnostic">${s.lastError ? `${escapeHtml(s.lastErrorAt ? new Date(s.lastErrorAt).toLocaleString() : '')}: ${escapeHtml(s.lastError)}` : ''}</small></td>
           <td class="hide-mobile">${escapeHtml(s.country)}</td>
           <td class="hide-mobile">${escapeHtml(s.type)}</td>
           <td><div class="actions">
