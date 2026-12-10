@@ -277,9 +277,7 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
                 if (!concatenationFolderFile.exists()) concatenationFolderFile.mkdirs();
             }
 
-            // Intentional policy: after sorting, pick the lowest available quality.
-            // If later you want the app to prefer a higher quality again, this is the
-            // single place to change that behavior.
+            // Keep the legacy ordering for ties and sources without resolution metadata.
             medias.sort(Comparable::compareTo);
             Media selectedMedia = selectPreferredMedia(medias);
 
@@ -334,9 +332,14 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
             return null;
         }
 
-        if (usesPreferredVideoQuality()) {
-            int preferredQuality = streamConfiguration != null ? streamConfiguration.getPreferredQuality() : 0;
+        StreamConfiguration configuration = streamConfiguration;
+        int preferredQuality = configuration != null ? configuration.getPreferredQuality() : 0;
+        String type = configuration != null ? configuration.getType() : null;
+        if (preferredQuality > 0 && ("Video".equalsIgnoreCase(type) || "Video + Audio Opus".equalsIgnoreCase(type))) {
+            return selectVideoHeight(medias, preferredQuality);
+        }
 
+        if (usesPreferredVideoQuality()) {
             Media exactMedia = medias.stream()
                     .filter(media -> media instanceof Video && media.getQuality() instanceof Video.VideoQuality)
                     .filter(media -> Video.VideoQuality.class.cast(media.getQuality()).getHeight() == preferredQuality)
@@ -368,6 +371,32 @@ public class ScheduleStreamTask extends KeepRunningScheduleTask {
         }
 
         return medias.get(0);
+    }
+
+    static Media selectVideoHeight(List<Media> medias, int preferredHeight) {
+        Media atOrAbove = null;
+        Media below = null;
+        Media unknownVideo = null;
+        int aboveHeight = Integer.MAX_VALUE;
+        int belowHeight = 0;
+        for (Media media : medias) {
+            if (!(media instanceof Video)) continue;
+            int height = media.getQuality() instanceof Video.VideoQuality
+                    ? ((Video.VideoQuality) media.getQuality()).getHeight() : 0;
+            if (height == preferredHeight) return media;
+            if (height > preferredHeight && (atOrAbove == null || height < aboveHeight)) {
+                atOrAbove = media;
+                aboveHeight = height;
+            } else if (height > belowHeight && height < preferredHeight) {
+                below = media;
+                belowHeight = height;
+            } else if (height <= 0 && unknownVideo == null) {
+                unknownVideo = media;
+            }
+        }
+        if (atOrAbove != null) return atOrAbove;
+        if (below != null) return below;
+        return unknownVideo != null ? unknownVideo : medias.get(0);
     }
 
     @Override

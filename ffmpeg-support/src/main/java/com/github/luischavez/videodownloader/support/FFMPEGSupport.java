@@ -176,6 +176,16 @@ public abstract class FFMPEGSupport extends BaseSupport {
         return limitedCommand;
     }
 
+    private String limitDualCapture(String command, List<String> outputFiles, long durationSeconds) {
+        String inputOption = " -i \"";
+        int input = command.indexOf(inputOption);
+        if (durationSeconds > 0L && input >= 0 && input == command.lastIndexOf(inputOption)) {
+            // An output -t seeds the MKV header with a duration that survives a forced stop.
+            return command.substring(0, input) + " -t " + durationSeconds + command.substring(input);
+        }
+        return addDurationLimit(command, outputFiles, durationSeconds);
+    }
+
     protected abstract String resolveContent(String location) throws MediaOfflineException;
 
     protected boolean isValidLink(String link) {
@@ -263,7 +273,10 @@ public abstract class FFMPEGSupport extends BaseSupport {
         Object durationValue = params.get("max_duration_seconds");
         if (durationValue != null) {
             try {
-                command = addDurationLimit(command, outputFiles, Long.parseLong(durationValue.toString()));
+                long seconds = Long.parseLong(durationValue.toString());
+                command = videoAndAudioOpus
+                        ? limitDualCapture(command, outputFiles, seconds)
+                        : addDurationLimit(command, outputFiles, seconds);
             } catch (NumberFormatException ignored) {
                 // Invalid optional duration keeps the original command.
             }

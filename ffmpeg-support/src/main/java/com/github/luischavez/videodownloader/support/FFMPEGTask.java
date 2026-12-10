@@ -5,13 +5,18 @@ import com.github.luischavez.videodownloader.task.LocalProcessTask;
 import com.github.luischavez.videodownloader.util.PlatformUtils;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 public class FFMPEGTask extends LocalProcessTask {
 
+    private static final String NONINTERACTIVE_PREFIX = "ffmpeg -nostdin ";
+    private static final long FINALIZE_TIMEOUT_MILLIS = 1500L;
     private final Media media;
     private final String command;
     private final String fileName;
@@ -74,6 +79,25 @@ public class FFMPEGTask extends LocalProcessTask {
     }
 
     @Override
+    protected void stopProcess() {
+        Process active = process;
+        if (active != null && active.isAlive() && command.startsWith(NONINTERACTIVE_PREFIX)) {
+            try {
+                OutputStream stdin = active.getOutputStream();
+                stdin.write('q');
+                stdin.write('\n');
+                stdin.flush();
+                if (active.waitFor(FINALIZE_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) return;
+            } catch (IOException ex) {
+                // The pipe may close before the stop request reaches FFmpeg.
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        super.stopProcess();
+    }
+
+    @Override
     protected ProcessBuilder buildCommand() throws Exception {
         File folderFile = new File(getDestinationPath());
         if (!folderFile.exists()) Files.createDirectories(folderFile.toPath());
@@ -81,7 +105,10 @@ public class FFMPEGTask extends LocalProcessTask {
         ArrayList<String> command = new ArrayList<>();
         command.add(PlatformUtils.isWindowsHost() ? "cmd.exe" : "sh");
         command.add(PlatformUtils.isWindowsHost() ? "/c" : "-c");
-        command.add(String.format("%s", getCommand()));
+        // FFmpeg reads from Java's private pipe, not from the user's console.
+        command.add(this.command.startsWith(NONINTERACTIVE_PREFIX)
+                ? "ffmpeg -stdin " + this.command.substring(NONINTERACTIVE_PREFIX.length())
+                : this.command);
 
         ProcessBuilder processBuilder = new ProcessBuilder();
         processBuilder.command(command.toArray(new String[0]));
